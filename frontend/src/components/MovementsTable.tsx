@@ -211,7 +211,7 @@ export const MovementsTable: React.FC = () => {
     try {
       const headers = { Authorization: `Bearer ${token}` };
       const [reembRes, benefRes] = await Promise.allSettled([
-        fetchFromApi<ReembolsoHistorialResponse>('/reembolsos/mis-solicitudes', { headers }),
+        fetchFromApi<ReembolsoHistorialResponse>('/reembolsos/', { headers }),
         fetchFromApi<SolicitudBeneficio[]>('/beneficios/solicitudes?modo=socio', { headers }),
       ]);
 
