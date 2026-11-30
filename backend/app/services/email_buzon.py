@@ -46,6 +46,10 @@ class InMemoryBuzonStore:
                 res.append(c)
         return res
 
+    def limpiar(self) -> None:
+        """Vacía todos los correos almacenados en el buzón institucional en memoria."""
+        _BUZON_MEMORIA.clear()
+
 
 default_buzon_store = InMemoryBuzonStore()
 

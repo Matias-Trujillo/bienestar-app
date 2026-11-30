@@ -509,33 +509,69 @@ class AdminService:
         return {"mensaje": f"Beneficio '{nombre_bono}' eliminado exitosamente del catálogo."}
 
     async def reset_ambiente_pruebas(self, db: AsyncSession, current_user: User) -> Dict[str, Any]:
-        from app.db.init_db import SEED_USERS
+        """Restablecimiento integral Día 1: limpia todas las tablas transaccionales y deja solo las 7 cuentas oficiales de Peralillo.
 
-        for tbl in (
+        Conserva intactos los catálogos maestros (`bonos_catalogo`, `competencias_catalogo`) y `parametros_sistema`
+        (incluyendo configuración SMTP y parámetros reglamentarios Grado 15).
+        """
+        from app.db.init_db import SEED_USERS
+        from app.models.permisos import PermisoRolAdmin
+        from app.services.email_buzon import default_buzon_store
+
+        # 1. Vaciar tablas transaccionales en orden estricto de integridad referencial (hijas -> padres)
+        tablas_transaccionales = (
+            "talento_competencias",
+            "cursos_perfeccionamiento",
+            "educacion_talento",
+            "experiencia_laboral_talento",
+            "perfiles_talento_vecino",
+            "ofertas_laborales",
+            "pagos_aportes_mensuales",
+            "conciliaciones_planilla",
+            "aportes_municipales_utm",
             "detalles_nomina_masiva",
             "nominas_masivas",
             "solicitudes_beneficio",
+            "pagos_reembolso",
             "solicitudes_reembolso",
             "solicitudes_cargas_familiares",
             "cargas_familiares",
             "solicitudes_afiliacion",
-        ):
+            "audit_logs",
+        )
+        for tbl in tablas_transaccionales:
             await db.execute(text(f"DELETE FROM {tbl};"))
 
+        # 2. Limpiar bloqueos temporales sin tocar configuración SMTP ni parámetros del reglamento
         await db.execute(text("DELETE FROM parametros_sistema WHERE clave LIKE 'SEC_USR_%';"))
-        await db.execute(
-            text(
-                "DELETE FROM usuarios WHERE email IN ('mntrujillof@gmail.com', 'mntrujillog@gmail.com', 'ani.c.castro.v@gmail.com') "
-                "OR REPLACE(REPLACE(UPPER(rut), '.', ''), '-', '') = '205452109';"
-            )
-        )
-        await db.execute(
-            text(
-                "DELETE FROM usuarios WHERE id >= 12 AND email NOT IN ('riverajavieraa@gmail.com') "
-                "AND REPLACE(REPLACE(UPPER(rut), '.', ''), '-', '') <> '191884361';"
-            )
-        )
 
+        # 3. Restablecer permisos dinámicos de Administración al estado seguro por defecto (solo SUPERUSUARIO)
+        await db.execute(text("UPDATE permisos_rol_modulo SET otorgado_por_id = NULL;"))
+        permisos_existentes = (await db.scalars(select(PermisoRolAdmin))).all()
+        roles_con_permiso = set()
+        for perm in permisos_existentes:
+            perm.puede_acceder_admin = perm.rol == UserRole.SUPERUSUARIO
+            perm.otorgado_por_id = None
+            roles_con_permiso.add(perm.rol)
+            db.add(perm)
+        for rol_enum in UserRole:
+            if rol_enum not in roles_con_permiso:
+                db.add(
+                    PermisoRolAdmin(
+                        rol=rol_enum,
+                        puede_acceder_admin=(rol_enum == UserRole.SUPERUSUARIO),
+                    )
+                )
+
+        # 4. Eliminar cualquier cuenta fuera de las 7 cuentas canónicas oficiales de Peralillo
+        emails_canonicos = {c["email"].strip().lower() for c in SEED_USERS}
+        todos_usuarios = (await db.scalars(select(User))).all()
+        for u in todos_usuarios:
+            if (u.email or "").strip().lower() not in emails_canonicos:
+                await db.delete(u)
+        await db.flush()
+
+        # 5. Restablecer o recrear las 7 cuentas oficiales de Peralillo en estado limpio Día 1
         for c in SEED_USERS:
             rut_clean = re.sub(r"[^0-9kK]", "", c["rut"]).upper()
             user_existente = await db.scalar(
@@ -564,6 +600,8 @@ class AdminService:
                 user_existente.intentos_fallidos = 0
                 user_existente.password_bloqueada = False
                 user_existente.debe_cambiar_password = False
+                user_existente.ultimo_acceso = None
+                user_existente.acceso_anterior = None
                 db.add(user_existente)
             else:
                 db.add(
@@ -585,19 +623,33 @@ class AdminService:
                     )
                 )
 
+        # 6. Limpiar buzón institucional en memoria
+        default_buzon_store.limpiar()
+
+        await db.flush()
+        usuario_auditoria = await db.scalar(
+            select(User).where(func.lower(User.email) == (current_user.email or "").lower())
+        ) or current_user
+
         await self.audit_logger.registrar(
             db=db,
-            usuario=current_user,
+            usuario=usuario_auditoria,
             modulo="ADMINISTRACION",
             accion="RESET_AMBIENTE_PRUEBAS",
             recurso_tipo="Sistema",
             recurso_id="GLOBAL",
-            detalles="Reinicio completo del ambiente de pruebas: bandejas vaciadas, cupos a $150.000 y cuentas canónicas restablecidas.",
+            detalles=(
+                f"Reinicio integral Día 1 ejecutado: 18 tablas transaccionales vaciadas, "
+                f"permisos restablecidos y exactamente {len(SEED_USERS)} cuentas oficiales de Peralillo activas."
+            ),
         )
         await db.commit()
         return {
             "status": "success",
-            "mensaje": "Ambiente de pruebas reiniciado exitosamente. Todas las bandejas vaciadas y cuentas listas.",
-            "matias_trujillo_liberado": True,
+            "mensaje": (
+                f"Ambiente reiniciado a estado limpio Día 1. Todas las bandejas vaciadas y "
+                f"exactamente {len(SEED_USERS)} cuentas oficiales de Peralillo activas."
+            ),
             "cuentas_activas": len(SEED_USERS),
+            "tablas_limpiadas": len(tablas_transaccionales),
         }

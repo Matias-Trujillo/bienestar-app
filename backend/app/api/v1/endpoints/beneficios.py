@@ -134,14 +134,25 @@ async def get_catalogo(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/parametros", summary="Obtener parámetros de cálculo (Grado 15, Navidad)")
-async def get_parametros(db: AsyncSession = Depends(get_db)):
+async def get_parametros(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     params = (await db.scalars(select(ParametroSistema))).all()
+    params_seguros = [
+        p
+        for p in params
+        if not p.clave.upper().startswith(("SMTP_", "SEC_USR_"))
+    ]
     base_g15 = await BeneficiosService.get_sueldo_base_grado_15(db)
     porc_navidad = await BeneficiosService.get_porcentaje_navidad(db)
     return {
         "sueldo_base_grado_15": base_g15,
         "bono_navidad_porcentaje": porc_navidad,
-        "parametros": [{"clave": p.clave, "valor": p.valor, "descripcion": p.descripcion} for p in params],
+        "parametros": [
+            {"clave": p.clave, "valor": p.valor, "descripcion": p.descripcion}
+            for p in params_seguros
+        ],
     }
 
 

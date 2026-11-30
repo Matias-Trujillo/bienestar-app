@@ -60,7 +60,13 @@ class SmtpTransportProtocol(Protocol):
         ...
 
     def enviar_html(
-        self, destinatario: str, asunto: str, cuerpo_texto: str, cuerpo_html: str
+        self,
+        destinatario: str,
+        asunto: str,
+        cuerpo_texto: str,
+        cuerpo_html: str,
+        adjuntos: Optional[List[Tuple[str, bytes, str]]] = None,
+        imagenes_inline: Optional[List[Tuple[str, bytes, str]]] = None,
     ) -> Tuple[bool, Optional[str]]:
         ...
 
