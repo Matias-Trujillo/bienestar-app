@@ -23,6 +23,9 @@ export default function OfertasLaboralesPage() {
   const esGestorRRHH = Boolean(
     isAdminView && user && (user.isSuperuser || ROLES_GESTION_RRHH.includes(user.rol))
   );
+  const puedeGestionarOfertas = Boolean(
+    isAdminView && user && (user.isSuperuser || user.rol !== 'auditor')
+  );
 
   // Guardia estricta de ruta: Socios y cuentas en Vista Usuario no pueden acceder a /ofertas
   useEffect(() => {
@@ -78,6 +81,7 @@ export default function OfertasLaboralesPage() {
 
       <OfertasLaboralesAdmin
         token={token}
+        canManage={puedeGestionarOfertas}
         onSuccessMsg={(msg) => {
           setMensajeExito(msg);
           setTimeout(() => setMensajeExito(null), 5000);

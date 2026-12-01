@@ -1,10 +1,15 @@
 """Pruebas de validación y servicio del Módulo Vecino y Nuevo Talento (Trabaja con Nosotros — Ley 21.015)."""
 import base64
+import httpx
 import pytest
 from pydantic import ValidationError
 
+from app.api.deps import get_current_user
+from app.db.session import get_db
+from app.models.user import User, UserRole
 from app.schemas.talento import OfertaLaboralIn, PostulacionTalentoIn
 from app.services.talento_service import TalentoService
+from main import app
 
 
 def _payload_valido(**overrides):
@@ -127,3 +132,128 @@ async def test_publicar_oferta_y_postular_a_oferta(db_session, usuario_admin):
     ofertas_activas = await TalentoService.listar_ofertas(db_session, solo_activas=True)
     assert len(ofertas_activas) == 1
     assert ofertas_activas[0].postulacionesCount == 1
+
+
+@pytest.mark.asyncio
+async def test_http_postular_a_oferta_sin_educacion_ni_experiencia_y_descarga_cv_con_tildes(
+    db_session, usuario_admin
+):
+    """Regresión del error 500 (MissingGreenlet) cuando las secciones opcionales del Paso 2 vienen vacías."""
+    oferta = await TalentoService.crear_oferta(
+        db_session,
+        OfertaLaboralIn(
+            titulo="Contador Auditor Municipal",
+            unidad="Dirección de Administración y Finanzas",
+            descripcion="Gestión contable, control presupuestario y rendición de cuentas municipales.",
+            requisitos="Título de Contador Auditor o Contador Público.",
+            rentaReferencialClp=950000,
+            jornada="completa",
+            modalidad="presencial",
+            vacantes=1,
+            fechaCierre="2026-12-31",
+            inclusivaLey21015=True,
+        ),
+        usuario_admin,
+    )
+    competencias = await TalentoService.listar_competencias(db_session)
+
+    tesorero = User(
+        rut="14.982.112-0",
+        email="tesorero.talento@mperalillo.cl",
+        nombre_completo="Roberto Morales P.",
+        hashed_password="hashed_dummy_password",
+        rol=UserRole.TESORERO,
+        is_active=True,
+        departamento="Finanzas Municipales",
+        antiguedad="6 Años",
+        meses_antiguedad=72,
+    )
+    db_session.add(tesorero)
+    await db_session.commit()
+    await db_session.refresh(tesorero)
+
+    async def _override_db():
+        yield db_session
+
+    async def _override_tesorero():
+        return tesorero
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_current_user] = _override_tesorero
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            payload = _payload_valido(
+                ofertaId=oferta.id,
+                educaciones=[],
+                experiencias=[],
+                cursos=[],
+                competenciaIds=[competencias[0].id],
+                cvFilename="Currículum_José_Peralillo.pdf",
+            )
+            resp = await client.post("/api/v1/talento/postulaciones", json=payload)
+            assert resp.status_code == 201, resp.text
+            data = resp.json()
+            assert data["ofertaId"] == oferta.id
+            assert data["educaciones"] == []
+            assert data["experiencias"] == []
+            assert data["cursos"] == []
+            assert len(data["competencias"]) == 1
+            assert data["tieneCv"] is True
+
+            # Tesorero puede listar postulaciones filtradas por oferta y descargar CV con tildes (RFC 5987)
+            list_resp = await client.get(f"/api/v1/talento/postulaciones?oferta_id={oferta.id}")
+            assert list_resp.status_code == 200
+            listado = list_resp.json()
+            assert len(listado) == 1
+            assert listado[0]["folio"] == data["folio"]
+
+            cv_resp = await client.get(f"/api/v1/talento/postulaciones/{data['folio']}/cv")
+            assert cv_resp.status_code == 200
+            assert "filename*=UTF-8''" in cv_resp.headers.get("content-disposition", "")
+            assert cv_resp.content.startswith(b"%PDF-1.4")
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_postulacion_resiliente_si_falla_despacho_smtp(db_session, usuario_admin, monkeypatch):
+    """Si el despacho SMTP lanza excepción inesperada, la postulación ya queda persistida sin error 500."""
+    oferta = await TalentoService.crear_oferta(
+        db_session,
+        OfertaLaboralIn(
+            titulo="Asistente Social DIDECO",
+            unidad="DIDECO",
+            descripcion="Orientación social y gestión de programas comunitarios para vecinos de Peralillo.",
+            jornada="completa",
+            modalidad="presencial",
+            vacantes=1,
+        ),
+        usuario_admin,
+    )
+
+    def _boom(**_kwargs):
+        raise RuntimeError("SMTP timeout simulado")
+
+    monkeypatch.setattr("app.services.talento_service.generar_correos_postulacion_talento", _boom)
+
+    out = await TalentoService.crear_postulacion(
+        db_session,
+        PostulacionTalentoIn(
+            **_payload_valido(
+                ofertaId=oferta.id,
+                educaciones=[],
+                experiencias=[],
+                cursos=[],
+            )
+        ),
+    )
+    assert out.folio.startswith("TAL-")
+    assert out.ofertaId == oferta.id
+    assert out.notificaciones["postulante"]["enviadoSmtp"] is False
+    assert "SMTP timeout simulado" in out.notificaciones["postulante"]["errorSmtp"]
+
+    # Confirmar persistencia en BD pese al fallo de correo
+    postulaciones = await TalentoService.listar_postulaciones(db_session, oferta_id=oferta.id)
+    assert len(postulaciones) == 1
+    assert postulaciones[0].folio == out.folio

@@ -1,4 +1,5 @@
 """Servicio de negocio del Módulo Vecino y Nuevo Talento — Trabaja con Nosotros (Ley N° 21.015)."""
+import asyncio
 import base64
 import logging
 from datetime import datetime, timezone
@@ -7,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.models.audit import AuditLog
@@ -254,7 +256,41 @@ class TalentoService:
                     status_code=404,
                     detail="La oferta laboral seleccionada ya no se encuentra disponible.",
                 )
-            oferta_label = f"{oferta_obj.codigo} — {oferta_obj.titulo}"
+            oferta_label = f"{oferta_obj.codigo} — {oferta_obj.titulo}"[:180]
+
+        educaciones_objs = [
+            EducacionTalento(
+                institucion=edu.institucion.strip(),
+                titulo=edu.titulo.strip(),
+                nivel_educacional=edu.nivelEducacional.strip(),
+                estado_estudios=edu.estadoEstudios.strip(),
+                anio_inicio=edu.anioInicio,
+                anio_termino=edu.anioTermino,
+            )
+            for edu in payload.educaciones
+        ]
+
+        experiencias_objs = [
+            ExperienciaLaboralTalento(
+                empresa=exp.empresa.strip(),
+                cargo=exp.cargo.strip(),
+                anio_inicio=exp.anioInicio,
+                anio_termino=None if exp.actualmenteTrabajando else exp.anioTermino,
+                actualmente_trabajando=exp.actualmenteTrabajando,
+                funciones=(exp.funciones or "").strip() or None,
+            )
+            for exp in payload.experiencias
+        ]
+
+        cursos_objs = [
+            CursoPerfeccionamiento(
+                nombre_curso=cur.nombreCurso.strip(),
+                institucion=cur.institucion.strip(),
+                horas=cur.horas,
+                anio=cur.anio,
+            )
+            for cur in payload.cursos
+        ]
 
         perfil = PerfilTalentoVecino(
             folio=folio,
@@ -278,97 +314,18 @@ class TalentoService:
             oferta_id=oferta_obj.id if oferta_obj else None,
             oferta_titulo=oferta_label,
             competencias=competencias_objs,
+            educaciones=educaciones_objs,
+            experiencias=experiencias_objs,
+            cursos=cursos_objs,
         )
 
-        for edu in payload.educaciones:
-            perfil.educaciones.append(
-                EducacionTalento(
-                    institucion=edu.institucion.strip(),
-                    titulo=edu.titulo.strip(),
-                    nivel_educacional=edu.nivelEducacional.strip(),
-                    estado_estudios=edu.estadoEstudios.strip(),
-                    anio_inicio=edu.anioInicio,
-                    anio_termino=edu.anioTermino,
-                )
-            )
-
-        for exp in payload.experiencias:
-            perfil.experiencias.append(
-                ExperienciaLaboralTalento(
-                    empresa=exp.empresa.strip(),
-                    cargo=exp.cargo.strip(),
-                    anio_inicio=exp.anioInicio,
-                    anio_termino=None if exp.actualmenteTrabajando else exp.anioTermino,
-                    actualmente_trabajando=exp.actualmenteTrabajando,
-                    funciones=(exp.funciones or "").strip() or None,
-                )
-            )
-
-        for cur in payload.cursos:
-            perfil.cursos.append(
-                CursoPerfeccionamiento(
-                    nombre_curso=cur.nombreCurso.strip(),
-                    institucion=cur.institucion.strip(),
-                    horas=cur.horas,
-                    anio=cur.anio,
-                )
-            )
+        # Sincronizar parámetros SMTP y resolver correo receptor antes de cerrar la transacción
+        await sincronizar_smtp_desde_db(db)
+        email_institucion = await TalentoService._resolver_email_institucional(db)
 
         db.add(perfil)
         await db.flush()
-
-        # Sincronizar SMTP desde BD y enviar correos a AMBAS PARTES
-        await sincronizar_smtp_desde_db(db)
-        email_institucion = await TalentoService._resolver_email_institucional(db)
-        cv_bytes = _decodificar_cv_base64(payload.cvDataBase64)
-
-        competencias_txt = (
-            ", ".join(c.nombre for c in competencias_objs) if competencias_objs else "Sin competencias seleccionadas"
-        )
-        edu_txt = (
-            "; ".join(f"{e.titulo} — {e.institucion} ({e.estado_estudios})" for e in perfil.educaciones)
-            if perfil.educaciones
-            else "No informada"
-        )
-        exp_txt = (
-            "; ".join(
-                f"{ex.cargo} en {ex.empresa} ({ex.anio_inicio or '?'}-{'Actual' if ex.actualmente_trabajando else (ex.anio_termino or '?')})"
-                for ex in perfil.experiencias
-            )
-            if perfil.experiencias
-            else "No informada"
-        )
-        cur_txt = (
-            "; ".join(f"{cu.nombre_curso} ({cu.institucion})" for cu in perfil.cursos)
-            if perfil.cursos
-            else "No informados"
-        )
-
-        notificaciones = generar_correos_postulacion_talento(
-            folio=folio,
-            nombre_completo=perfil.nombre_completo,
-            run_formateado=formatear_run(perfil.run),
-            email_postulante=perfil.email,
-            email_institucion=email_institucion,
-            telefono=perfil.telefono,
-            direccion=perfil.direccion,
-            comuna=perfil.comuna,
-            resumen_profesional=perfil.resumen_profesional,
-            renta_esperada_clp=perfil.renta_esperada_clp,
-            jornada_label=JORNADA_LABELS.get(perfil.jornada_deseada, perfil.jornada_deseada),
-            modalidad_label=MODALIDAD_LABELS.get(perfil.modalidad_deseada, perfil.modalidad_deseada),
-            competencias_texto=competencias_txt,
-            educacion_resumen=edu_txt,
-            experiencia_resumen=exp_txt,
-            cursos_resumen=cur_txt,
-            cv_filename=perfil.cv_filename,
-            cv_bytes=cv_bytes,
-            cv_content_type=perfil.cv_content_type,
-            posee_discapacidad=perfil.posee_discapacidad_ley_21015,
-            credencial_rnd=perfil.credencial_rnd_senadis,
-            oferta_label=oferta_label,
-            enviar_smtp=True,
-        )
+        perfil_id = perfil.id
 
         db.add(
             AuditLog(
@@ -380,23 +337,108 @@ class TalentoService:
                 recurso_tipo="PerfilTalentoVecino",
                 recurso_id=folio,
                 detalles=(
-                    f"Postulación {folio} recibida de {perfil.nombre_completo} ({perfil.email}). "
-                    f"Correos emitidos a postulante ({perfil.email}) e institución ({email_institucion})."
+                    f"Postulación {folio} recibida de {perfil.nombre_completo} ({perfil.email})"
+                    + (f" para oferta {oferta_label}." if oferta_label else " (postulación espontánea).")
+                    + f" Correos derivados a postulante ({perfil.email}) e institución ({email_institucion})."
                 ),
                 ip_origen=ip_origen,
             )
         )
         await db.commit()
-        await db.refresh(perfil)
+
+        perfil_cargado = await TalentoService._cargar_perfil_completo(db, perfil_id)
+
+        cv_bytes = _decodificar_cv_base64(payload.cvDataBase64)
+        competencias_txt = (
+            ", ".join(c.nombre for c in competencias_objs) if competencias_objs else "Sin competencias seleccionadas"
+        )
+        edu_txt = (
+            "; ".join(f"{e.titulo} — {e.institucion} ({e.estado_estudios})" for e in educaciones_objs)
+            if educaciones_objs
+            else "No informada"
+        )
+        exp_txt = (
+            "; ".join(
+                f"{ex.cargo} en {ex.empresa} ({ex.anio_inicio or '?'}-{'Actual' if ex.actualmente_trabajando else (ex.anio_termino or '?')})"
+                for ex in experiencias_objs
+            )
+            if experiencias_objs
+            else "No informada"
+        )
+        cur_txt = (
+            "; ".join(f"{cu.nombre_curso} ({cu.institucion})" for cu in cursos_objs)
+            if cursos_objs
+            else "No informados"
+        )
+
+        try:
+            notificaciones = await asyncio.to_thread(
+                generar_correos_postulacion_talento,
+                folio=folio,
+                nombre_completo=perfil_cargado.nombre_completo,
+                run_formateado=formatear_run(perfil_cargado.run),
+                email_postulante=perfil_cargado.email,
+                email_institucion=email_institucion,
+                telefono=perfil_cargado.telefono,
+                direccion=perfil_cargado.direccion,
+                comuna=perfil_cargado.comuna,
+                resumen_profesional=perfil_cargado.resumen_profesional,
+                renta_esperada_clp=perfil_cargado.renta_esperada_clp,
+                jornada_label=JORNADA_LABELS.get(perfil_cargado.jornada_deseada, perfil_cargado.jornada_deseada),
+                modalidad_label=MODALIDAD_LABELS.get(perfil_cargado.modalidad_deseada, perfil_cargado.modalidad_deseada),
+                competencias_texto=competencias_txt,
+                educacion_resumen=edu_txt,
+                experiencia_resumen=exp_txt,
+                cursos_resumen=cur_txt,
+                cv_filename=perfil_cargado.cv_filename,
+                cv_bytes=cv_bytes,
+                cv_content_type=perfil_cargado.cv_content_type,
+                posee_discapacidad=perfil_cargado.posee_discapacidad_ley_21015,
+                credencial_rnd=perfil_cargado.credencial_rnd_senadis,
+                oferta_label=oferta_label,
+                enviar_smtp=True,
+            )
+        except Exception as exc:
+            logger.warning("Postulación %s guardada en BD, pero falló el despacho de correos: %s", folio, exc)
+            notificaciones = {
+                "postulante": {
+                    "destinatario": perfil_cargado.email,
+                    "enviadoSmtp": False,
+                    "errorSmtp": str(exc),
+                },
+                "institucion": {
+                    "destinatario": email_institucion,
+                    "enviadoSmtp": False,
+                    "errorSmtp": str(exc),
+                    "cvAdjunto": bool(perfil_cargado.cv_filename and cv_bytes),
+                },
+            }
 
         return _perfil_to_out(
-            perfil,
+            perfil_cargado,
             notificaciones=notificaciones,
             mensaje=(
                 f"¡Postulación {folio} enviada con éxito! Se ha enviado una copia de confirmación a "
-                f"{perfil.email} y su perfil con CV fue derivado a {email_institucion}."
+                f"{perfil_cargado.email} y su perfil con CV fue derivado a {email_institucion}."
             ),
         )
+
+    @staticmethod
+    async def _cargar_perfil_completo(db: AsyncSession, perfil_id: int) -> PerfilTalentoVecino:
+        """Recarga un PerfilTalentoVecino con todas sus relaciones 3FN mediante selectinload."""
+        perfil = await db.scalar(
+            select(PerfilTalentoVecino)
+            .options(
+                selectinload(PerfilTalentoVecino.educaciones),
+                selectinload(PerfilTalentoVecino.experiencias),
+                selectinload(PerfilTalentoVecino.cursos),
+                selectinload(PerfilTalentoVecino.competencias),
+            )
+            .where(PerfilTalentoVecino.id == perfil_id)
+        )
+        if not perfil:
+            raise HTTPException(status_code=404, detail="Postulación no encontrada tras persistencia.")
+        return perfil
 
     @staticmethod
     async def listar_postulaciones(
@@ -405,14 +447,26 @@ class TalentoService:
         jornada: Optional[str] = None,
         modalidad: Optional[str] = None,
         solo_ley_21015: bool = False,
+        oferta_id: Optional[int] = None,
     ) -> List[PostulacionTalentoOut]:
-        stmt = select(PerfilTalentoVecino).order_by(PerfilTalentoVecino.created_at.desc())
+        stmt = (
+            select(PerfilTalentoVecino)
+            .options(
+                selectinload(PerfilTalentoVecino.educaciones),
+                selectinload(PerfilTalentoVecino.experiencias),
+                selectinload(PerfilTalentoVecino.cursos),
+                selectinload(PerfilTalentoVecino.competencias),
+            )
+            .order_by(PerfilTalentoVecino.created_at.desc())
+        )
         if jornada:
             stmt = stmt.where(PerfilTalentoVecino.jornada_deseada == jornada)
         if modalidad:
             stmt = stmt.where(PerfilTalentoVecino.modalidad_deseada == modalidad)
         if solo_ley_21015:
             stmt = stmt.where(PerfilTalentoVecino.posee_discapacidad_ley_21015 == True)  # noqa: E712
+        if oferta_id is not None:
+            stmt = stmt.where(PerfilTalentoVecino.oferta_id == oferta_id)
 
         rows = (await db.scalars(stmt)).all()
         if q and q.strip():

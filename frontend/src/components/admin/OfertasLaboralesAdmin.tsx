@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Briefcase,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   HeartHandshake,
   Plus,
@@ -24,32 +26,65 @@ interface PostulacionAdminItem {
   run: string;
   email: string;
   telefono: string;
+  direccion?: string;
   comuna: string;
+  resumenProfesional?: string;
   rentaEsperadaClp: number;
   jornadaDeseada: string;
   modalidadDeseada: string;
   poseeDiscapacidadLey21015: boolean;
+  credencialRndSenadis?: string | null;
   cvFilename?: string | null;
   tieneCv: boolean;
   ofertaId?: number | null;
   ofertaTitulo?: string | null;
   competencias: { id: number; nombre: string; categoria: string }[];
+  educaciones?: {
+    id?: number;
+    institucion: string;
+    titulo: string;
+    nivelEducacional: string;
+    estadoEstudios: string;
+    anioInicio?: number | null;
+    anioTermino?: number | null;
+  }[];
+  experiencias?: {
+    id?: number;
+    empresa: string;
+    cargo: string;
+    anioInicio?: number | null;
+    anioTermino?: number | null;
+    actualmenteTrabajando?: boolean;
+    funciones?: string;
+  }[];
+  cursos?: {
+    id?: number;
+    nombreCurso: string;
+    institucion: string;
+    horas?: number | null;
+    anio?: number | null;
+  }[];
 }
 
 interface OfertasLaboralesAdminProps {
   token: string | null;
   onSuccessMsg: (msg: string) => void;
+  canManage?: boolean;
 }
 
 export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
   token,
   onSuccessMsg,
+  canManage = true,
 }) => {
   const [subTab, setSubTab] = useState<'ofertas' | 'postulaciones'>('ofertas');
   const [ofertas, setOfertas] = useState<OfertaLaboralItem[]>([]);
   const [postulaciones, setPostulaciones] = useState<PostulacionAdminItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [mostrarForm, setMostrarForm] = useState(false);
+  const [filtroOfertaId, setFiltroOfertaId] = useState<string>('todas');
+  const [expandidoFolio, setExpandidoFolio] = useState<string | null>(null);
 
   // Formulario nueva oferta
   const [titulo, setTitulo] = useState('');
@@ -68,8 +103,9 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
   const cargarDatos = useCallback(async () => {
     if (!token) return;
     setLoading(true);
+    setErrorCarga(null);
     try {
-      const [ofs, posts] = await Promise.all([
+      const [resOfs, resPosts] = await Promise.allSettled([
         fetchFromApi<OfertaLaboralItem[]>('/talento/ofertas?incluir_cerradas=true', {
           headers: { Authorization: `Bearer ${token}` },
         }),
@@ -77,10 +113,23 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
-      setOfertas(Array.isArray(ofs) ? ofs : []);
-      setPostulaciones(Array.isArray(posts) ? posts : []);
-    } catch {
-      // mantener estado
+
+      const errores: string[] = [];
+      if (resOfs.status === 'fulfilled') {
+        setOfertas(Array.isArray(resOfs.value) ? resOfs.value : []);
+      } else {
+        errores.push(`Ofertas: ${getErrorMessage(resOfs.reason)}`);
+      }
+
+      if (resPosts.status === 'fulfilled') {
+        setPostulaciones(Array.isArray(resPosts.value) ? resPosts.value : []);
+      } else {
+        errores.push(`Postulaciones: ${getErrorMessage(resPosts.reason)}`);
+      }
+
+      if (errores.length > 0) {
+        setErrorCarga(errores.join(' • '));
+      }
     } finally {
       setLoading(false);
     }
@@ -121,7 +170,7 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
       setRequisitos('');
       setFechaCierre('');
       setMostrarForm(false);
-      onSuccessMsg('Oferta laboral publicada. Ya es visible en el perfil de los socios.');
+      onSuccessMsg('Oferta laboral publicada. Ya es visible en el portal público "Trabaja con nosotros".');
       await cargarDatos();
     } catch (err: unknown) {
       setErrorForm(getErrorMessage(err));
@@ -181,8 +230,20 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
     }
   };
 
+  const postulacionesFiltradas = postulaciones.filter((p) => {
+    if (filtroOfertaId === 'todas') return true;
+    if (filtroOfertaId === 'espontanea') return !p.ofertaId;
+    return String(p.ofertaId) === filtroOfertaId;
+  });
+
   return (
     <div className="space-y-5">
+      {errorCarga && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+          ⚠ {errorCarga}
+        </div>
+      )}
+
       {/* Cabecera de gestión RRHH */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -191,7 +252,7 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
             <span>Gestión de Ofertas Laborales y Postulaciones (RRHH)</span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Las ofertas activas que publiques aquí aparecen automáticamente en el perfil de los socios para postular con su CV.
+            Las ofertas activas que publiques aquí aparecen automáticamente en el portal público &ldquo;Trabaja con nosotros&rdquo; (pantalla de inicio).
           </p>
         </div>
 
@@ -217,22 +278,24 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setSubTab('ofertas');
-              setMostrarForm((prev) => !prev);
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#0c2b45] to-[#006799] hover:opacity-95 shadow-xs transition cursor-pointer"
-          >
-            {mostrarForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-            <span>{mostrarForm ? 'Cerrar Formulario' : 'Publicar Oferta Laboral'}</span>
-          </button>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => {
+                setSubTab('ofertas');
+                setMostrarForm((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#0c2b45] to-[#006799] hover:opacity-95 shadow-xs transition cursor-pointer"
+            >
+              {mostrarForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+              <span>{mostrarForm ? 'Cerrar Formulario' : 'Publicar Oferta Laboral'}</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Formulario de Nueva Oferta */}
-      {mostrarForm && (
+      {canManage && mostrarForm && (
         <form
           onSubmit={handleCrearOferta}
           className="bg-white p-5 sm:p-6 rounded-2xl border border-sky-200 shadow-sm space-y-4 animate-fade-in"
@@ -242,7 +305,7 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
               Nueva Oferta de Empleo Disponible
             </h3>
             <span className="text-[11px] font-semibold text-[#006799] bg-sky-50 px-2.5 py-0.5 rounded-full">
-              Visible inmediatamente para socios
+              Visible en &ldquo;Trabaja con nosotros&rdquo;
             </span>
           </div>
 
@@ -406,7 +469,7 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
             <div className="p-10 text-center space-y-2">
               <p className="text-sm font-bold text-slate-700">No hay ofertas laborales publicadas aún</p>
               <p className="text-xs text-slate-500">
-                Haz clic en <strong>Publicar Oferta Laboral</strong> para crear una vacante visible en el perfil de los socios.
+                Haz clic en <strong>Publicar Oferta Laboral</strong> para crear una vacante visible en el portal público &ldquo;Trabaja con nosotros&rdquo;.
               </p>
             </div>
           ) : (
@@ -449,27 +512,29 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleEstado(of)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                        of.activa
-                          ? 'text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-200'
-                          : 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
-                      }`}
-                    >
-                      {of.activa ? 'Cerrar Oferta' : 'Reabrir'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleEliminar(of)}
-                      className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer"
-                      title="Eliminar oferta"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+                  {canManage && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleEstado(of)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                          of.activa
+                            ? 'text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-200'
+                            : 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
+                        }`}
+                      >
+                        {of.activa ? 'Cerrar Oferta' : 'Reabrir'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEliminar(of)}
+                        className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer"
+                        title="Eliminar oferta"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -480,58 +545,159 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
       {/* Listado de Postulaciones Recibidas */}
       {subTab === 'postulaciones' && (
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          {postulaciones.length > 0 && (
+            <div className="px-4 sm:px-5 py-3 bg-slate-50/80 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-600">
+                Mostrando {postulacionesFiltradas.length} de {postulaciones.length}{' '}
+                {postulaciones.length === 1 ? 'postulación' : 'postulaciones'}
+              </span>
+              <select
+                value={filtroOfertaId}
+                onChange={(e) => setFiltroOfertaId(e.target.value)}
+                className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl text-slate-700 font-medium"
+              >
+                <option value="todas">Todas las convocatorias</option>
+                <option value="espontanea">Solo postulaciones espontáneas</option>
+                {ofertas.map((of) => (
+                  <option key={of.id} value={String(of.id)}>
+                    {of.codigo} — {of.titulo} ({of.postulacionesCount})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {loading ? (
             <div className="p-8 text-center text-xs text-slate-400">Cargando postulaciones...</div>
-          ) : postulaciones.length === 0 ? (
+          ) : postulacionesFiltradas.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500">
-              Aún no se han recibido postulaciones en el portal de Talento.
+              {postulaciones.length === 0
+                ? 'Aún no se han recibido postulaciones en el portal de Talento.'
+                : 'No hay postulaciones para la convocatoria seleccionada.'}
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {postulaciones.map((p) => (
-                <div
-                  key={p.folio}
-                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-[11px] font-bold text-[#006799] bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-md">
-                        {p.folio}
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                        <CheckCircle2 className="w-3 h-3" /> {p.estado}
-                      </span>
-                      {p.poseeDiscapacidadLey21015 && (
-                        <span className="text-[10px] font-bold bg-sky-50 text-[#006799] border border-sky-200 px-2 py-0.5 rounded-full">
-                          Ley 21.015
-                        </span>
-                      )}
-                      {p.ofertaTitulo && (
-                        <span className="text-[11px] font-bold text-slate-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
-                          Oferta: {p.ofertaTitulo}
-                        </span>
-                      )}
-                    </div>
-                    <h4 className="text-sm font-bold text-slate-900">
-                      {p.nombreCompleto} <span className="font-mono text-xs text-slate-500">({p.run})</span>
-                    </h4>
-                    <p className="text-xs text-slate-500">
-                      {p.email} • {p.telefono} • {p.comuna} • Renta esperada: {formatCurrency(p.rentaEsperadaClp)}
-                    </p>
-                  </div>
+              {postulacionesFiltradas.map((p) => {
+                const abierto = expandidoFolio === p.folio;
+                return (
+                  <div key={p.folio} className="p-4 sm:p-5 hover:bg-slate-50/70 transition space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-[11px] font-bold text-[#006799] bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-md">
+                            {p.folio}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                            <CheckCircle2 className="w-3 h-3" /> {p.estado}
+                          </span>
+                          {p.poseeDiscapacidadLey21015 && (
+                            <span className="text-[10px] font-bold bg-sky-50 text-[#006799] border border-sky-200 px-2 py-0.5 rounded-full">
+                              Ley 21.015
+                            </span>
+                          )}
+                          {p.ofertaTitulo && (
+                            <span className="text-[11px] font-bold text-slate-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                              Oferta: {p.ofertaTitulo}
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {p.nombreCompleto} <span className="font-mono text-xs text-slate-500">({p.run})</span>
+                        </h4>
+                        <p className="text-xs text-slate-500">
+                          {p.email} • {p.telefono} • {p.comuna} • Renta esperada: {formatCurrency(p.rentaEsperadaClp)}
+                        </p>
+                      </div>
 
-                  {p.tieneCv && p.cvFilename && (
-                    <button
-                      type="button"
-                      onClick={() => handleDescargarCv(p.folio, p.cvFilename || `${p.folio}.pdf`)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-[#006799] bg-sky-50 hover:bg-sky-100 border border-sky-200 transition cursor-pointer shrink-0"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Descargar CV</span>
-                    </button>
-                  )}
-                </div>
-              ))}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setExpandidoFolio(abierto ? null : p.folio)}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
+                        >
+                          <span>{abierto ? 'Ocultar' : 'Ver detalle'}</span>
+                          {abierto ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        </button>
+                        {p.tieneCv && p.cvFilename && (
+                          <button
+                            type="button"
+                            onClick={() => handleDescargarCv(p.folio, p.cvFilename || `${p.folio}.pdf`)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-[#006799] bg-sky-50 hover:bg-sky-100 border border-sky-200 transition cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Descargar CV</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {abierto && (
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5 text-xs">
+                        {p.resumenProfesional && (
+                          <div>
+                            <span className="font-bold text-slate-700 block mb-0.5">Resumen Profesional:</span>
+                            <p className="text-slate-600 leading-relaxed">{p.resumenProfesional}</p>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-3 text-[11px] text-slate-600">
+                          {p.direccion && (
+                            <span>
+                              <strong>Domicilio:</strong> {p.direccion}, {p.comuna}
+                            </span>
+                          )}
+                          <span>
+                            <strong>Jornada:</strong> {p.jornadaDeseada}
+                          </span>
+                          <span>
+                            <strong>Modalidad:</strong> {p.modalidadDeseada}
+                          </span>
+                          {p.credencialRndSenadis && (
+                            <span>
+                              <strong>RND/SENADIS:</strong> {p.credencialRndSenadis}
+                            </span>
+                          )}
+                        </div>
+                        {p.competencias && p.competencias.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {p.competencias.map((c) => (
+                              <span
+                                key={c.id}
+                                className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white border border-slate-200 text-slate-700"
+                              >
+                                {c.nombre}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {p.educaciones && p.educaciones.length > 0 && (
+                          <div>
+                            <span className="font-bold text-slate-700 block mb-0.5">Educación:</span>
+                            <ul className="list-disc list-inside text-slate-600 space-y-0.5">
+                              {p.educaciones.map((e, i) => (
+                                <li key={i}>
+                                  {e.titulo} — {e.institucion} ({e.estadoEstudios})
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {p.experiencias && p.experiencias.length > 0 && (
+                          <div>
+                            <span className="font-bold text-slate-700 block mb-0.5">Experiencia Laboral:</span>
+                            <ul className="list-disc list-inside text-slate-600 space-y-0.5">
+                              {p.experiencias.map((ex, i) => (
+                                <li key={i}>
+                                  {ex.cargo} en {ex.empresa}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

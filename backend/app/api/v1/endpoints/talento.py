@@ -1,5 +1,8 @@
 """Endpoints REST del Módulo Vecino y Nuevo Talento — Trabaja con Nosotros (Ley N° 21.015)."""
+import re
+import unicodedata
 from typing import List, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +28,15 @@ def _extraer_ip(request: Request) -> str:
     if forwarded:
         return forwarded.split(",")[0].strip()
     return request.client.host if request.client else "127.0.0.1"
+
+
+def _construir_content_disposition(filename: str) -> str:
+    """Construye Content-Disposition RFC 5987 seguro para nombres de archivo con tildes o símbolos."""
+    limpio = (filename or "curriculum.pdf").replace("\r", "").replace("\n", "").strip()
+    ascii_norm = unicodedata.normalize("NFKD", limpio).encode("ascii", "ignore").decode("ascii")
+    ascii_safe = re.sub(r'[^A-Za-z0-9._ -]+', "_", ascii_norm).strip() or "curriculum.pdf"
+    utf8_encoded = quote(limpio, safe="")
+    return f'attachment; filename="{ascii_safe}"; filename*=UTF-8\'\'{utf8_encoded}'
 
 
 @router.get(
@@ -60,11 +72,13 @@ async def listar_postulaciones(
     jornada: Optional[str] = Query(default=None),
     modalidad: Optional[str] = Query(default=None),
     solo_ley_21015: bool = Query(default=False),
+    oferta_id: Optional[int] = Query(default=None),
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(
         require_roles(
             UserRole.PRESIDENTE,
             UserRole.SECRETARIO,
+            UserRole.TESORERO,
             UserRole.ADMIN,
             UserRole.AUDITOR,
             UserRole.SUPERUSUARIO,
@@ -77,6 +91,7 @@ async def listar_postulaciones(
         jornada=jornada,
         modalidad=modalidad,
         solo_ley_21015=solo_ley_21015,
+        oferta_id=oferta_id,
     )
 
 
@@ -91,6 +106,7 @@ async def descargar_cv(
         require_roles(
             UserRole.PRESIDENTE,
             UserRole.SECRETARIO,
+            UserRole.TESORERO,
             UserRole.ADMIN,
             UserRole.AUDITOR,
             UserRole.SUPERUSUARIO,
@@ -101,7 +117,7 @@ async def descargar_cv(
     return Response(
         content=data,
         media_type=content_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": _construir_content_disposition(filename)},
     )
 
 

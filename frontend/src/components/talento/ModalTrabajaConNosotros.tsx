@@ -606,8 +606,8 @@ export const TrabajaConNosotrosContent: React.FC<{
                     </div>
                   </div>
                 ) : ofertasDisponibles.length > 0 ? (
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <div className="space-y-2.5">
+                    <label className="block text-xs font-bold text-slate-700">
                       Oferta Laboral a la que postula (Opcional)
                     </label>
                     <select
@@ -624,6 +624,32 @@ export const TrabajaConNosotrosContent: React.FC<{
                         </option>
                       ))}
                     </select>
+                    {ofertaSeleccionadaId && (() => {
+                      const ofSel = ofertasDisponibles.find((o) => o.id === ofertaSeleccionadaId);
+                      if (!ofSel) return null;
+                      return (
+                        <div className="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200/80 space-y-1">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#006799]">
+                              {ofSel.codigo} • {ofSel.unidad}
+                            </span>
+                            {ofSel.fechaCierre && (
+                              <span className="text-[10px] font-semibold text-slate-600 bg-white px-2 py-0.5 rounded-full border border-sky-200">
+                                Cierre: {ofSel.fechaCierre}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-extrabold text-[#0c2b45]">{ofSel.titulo}</p>
+                          <p className="text-[11px] text-slate-600 line-clamp-2">{ofSel.descripcion}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {ofSel.vacantes} {ofSel.vacantes === 1 ? 'vacante' : 'vacantes'} • {ofSel.jornada} • {ofSel.modalidad}
+                            {ofSel.rentaReferencialClp
+                              ? ` • Ref. $${ofSel.rentaReferencialClp.toLocaleString('es-CL')}`
+                              : ''}
+                          </p>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ) : null}
 
