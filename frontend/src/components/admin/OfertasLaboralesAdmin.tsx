@@ -23,6 +23,23 @@ import {
 import { formatCurrency, getErrorMessage } from '@/lib/utils';
 import { OfertaLaboralItem } from '@/components/talento/ModalTrabajaConNosotros';
 
+interface HistorialPostulacionItem {
+  id: number;
+  folio: string;
+  fechaIngreso: string;
+  ofertaId?: number | null;
+  ofertaTitulo?: string | null;
+  tipoEvento: string;
+  estado: string;
+  cvReutilizado: boolean;
+  cvFilename?: string | null;
+  cvTamanoBytes?: number | null;
+  tieneCv: boolean;
+  rentaEsperadaClp: number;
+  jornadaDeseada: string;
+  modalidadDeseada: string;
+}
+
 interface PostulacionAdminItem {
   id: number;
   folio: string;
@@ -45,6 +62,9 @@ interface PostulacionAdminItem {
   tieneCv: boolean;
   ofertaId?: number | null;
   ofertaTitulo?: string | null;
+  totalPostulaciones?: number;
+  documentosCvCount?: number;
+  historial?: HistorialPostulacionItem[];
   competencias: { id: number; nombre: string; categoria: string }[];
   educaciones?: {
     id?: number;
@@ -226,11 +246,11 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
   };
 
   const handleObtenerCv = async (
-    p: PostulacionAdminItem,
+    target: { folio: string; cvFilename?: string | null; cvTamanoBytes?: number | null },
     accion: 'descargar' | 'ver'
   ) => {
     if (!token || descargaEstado) return;
-    const filename = p.cvFilename || `${p.folio}.pdf`;
+    const filename = target.cvFilename || `${target.folio}.pdf`;
 
     const ejecutarAccionBlob = (blob: Blob) => {
       const url = URL.createObjectURL(blob);
@@ -246,45 +266,45 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 5_000);
       }
-      setDescargaListaFolio(p.folio);
+      setDescargaListaFolio(target.folio);
       setTimeout(() => {
-        setDescargaListaFolio((actual) => (actual === p.folio ? null : actual));
+        setDescargaListaFolio((actual) => (actual === target.folio ? null : actual));
       }, 4500);
     };
 
     // Caché instantánea de sesión: segunda descarga o vista previa en 0.01s sin volver a pedir los MB al servidor
-    const cached = cvBlobCacheRef.current.get(p.folio);
+    const cached = cvBlobCacheRef.current.get(target.folio);
     if (cached) {
       ejecutarAccionBlob(cached);
       return;
     }
 
     setDescargaEstado({
-      folio: p.folio,
+      folio: target.folio,
       accion,
       loaded: 0,
-      total: p.cvTamanoBytes || 0,
+      total: target.cvTamanoBytes || 0,
       percent: 0,
     });
     try {
       const { blob } = await descargarArchivoConProgresoApi(
-        `/talento/postulaciones/${encodeURIComponent(p.folio)}/cv`,
+        `/talento/postulaciones/${encodeURIComponent(target.folio)}/cv`,
         (prog) => {
           setDescargaEstado({
-            folio: p.folio,
+            folio: target.folio,
             accion,
             loaded: prog.loaded,
-            total: prog.total || p.cvTamanoBytes || 0,
+            total: prog.total || target.cvTamanoBytes || 0,
             percent: prog.percent,
           });
         },
         token,
-        p.cvTamanoBytes
+        target.cvTamanoBytes
       );
-      cvBlobCacheRef.current.set(p.folio, blob);
+      cvBlobCacheRef.current.set(target.folio, blob);
       ejecutarAccionBlob(blob);
     } catch (err: unknown) {
-      setErrorCarga(`Error al obtener el CV (${p.folio}): ${getErrorMessage(err)}`);
+      setErrorCarga(`Error al obtener el CV (${target.folio}): ${getErrorMessage(err)}`);
     } finally {
       setDescargaEstado(null);
     }
@@ -292,8 +312,13 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
 
   const postulacionesFiltradas = postulaciones.filter((p) => {
     if (filtroOfertaId === 'todas') return true;
-    if (filtroOfertaId === 'espontanea') return !p.ofertaId;
-    return String(p.ofertaId) === filtroOfertaId;
+    if (filtroOfertaId === 'espontanea') {
+      return !p.ofertaId || Boolean(p.historial?.some((h) => !h.ofertaId));
+    }
+    return (
+      String(p.ofertaId) === filtroOfertaId ||
+      Boolean(p.historial?.some((h) => String(h.ofertaId) === filtroOfertaId))
+    );
   });
 
   return (
@@ -657,7 +682,17 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
                           )}
                           {p.ofertaTitulo && (
                             <span className="text-[11px] font-bold text-slate-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
-                              Oferta: {p.ofertaTitulo}
+                              Última oferta: {p.ofertaTitulo}
+                            </span>
+                          )}
+                          {(p.totalPostulaciones ?? 1) > 1 && (
+                            <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full">
+                              {p.totalPostulaciones} postulaciones en historial
+                            </span>
+                          )}
+                          {(p.documentosCvCount ?? 0) > 1 && (
+                            <span className="text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-full">
+                              {p.documentosCvCount} versiones de CV
                             </span>
                           )}
                         </div>
@@ -835,6 +870,89 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
                                 </li>
                               ))}
                             </ul>
+                          </div>
+                        )}
+                        {p.historial && p.historial.length > 0 && (
+                          <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                            <span className="font-bold text-[#0c2b45] block">
+                              Historial de Postulaciones del Perfil ({p.historial.length}):
+                            </span>
+                            <div className="space-y-1.5">
+                              {p.historial.map((h) => {
+                                const hDescargando = descargaEstado?.folio === h.folio;
+                                const hLabelTipo =
+                                  h.tipoEvento === 'ACTUALIZACION_OFERTA'
+                                    ? 'Actualización'
+                                    : h.tipoEvento === 'POSTULACION_ESPONTANEA'
+                                      ? 'Espontánea'
+                                      : 'Postulación';
+                                return (
+                                  <div
+                                    key={h.folio}
+                                    className="p-2.5 rounded-lg bg-white border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                  >
+                                    <div className="space-y-0.5 min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-mono text-[11px] font-bold text-[#006799]">
+                                          {h.folio}
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                                          {hLabelTipo}
+                                        </span>
+                                        {h.cvReutilizado && (
+                                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            CV reutilizado
+                                          </span>
+                                        )}
+                                        <span className="text-[10px] text-slate-400">
+                                          {new Date(h.fechaIngreso).toLocaleString('es-CL')}
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-slate-700 font-semibold truncate">
+                                        {h.ofertaTitulo || 'Postulación espontánea (Base General de Talentos)'}
+                                      </p>
+                                      {h.cvFilename && (
+                                        <p className="text-[10px] text-slate-500 truncate">
+                                          Documento: {h.cvFilename}
+                                          {h.cvTamanoBytes ? ` (${formatBytesCompact(h.cvTamanoBytes)})` : ''}
+                                        </p>
+                                      )}
+                                    </div>
+                                    {h.tieneCv && h.cvFilename && (
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        {h.cvFilename.toLowerCase().endsWith('.pdf') && (
+                                          <button
+                                            type="button"
+                                            disabled={descargaEstado !== null}
+                                            onClick={() => handleObtenerCv(h, 'ver')}
+                                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition cursor-pointer disabled:opacity-50"
+                                          >
+                                            Ver PDF
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          disabled={descargaEstado !== null}
+                                          onClick={() => handleObtenerCv(h, 'descargar')}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#006799] bg-sky-50 hover:bg-sky-100 border border-sky-200 transition cursor-pointer disabled:opacity-50"
+                                        >
+                                          {hDescargando ? (
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                          ) : (
+                                            <Download className="w-3 h-3" />
+                                          )}
+                                          <span>
+                                            {hDescargando
+                                              ? `${descargaEstado?.percent ?? 0}%`
+                                              : 'Descargar'}
+                                          </span>
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
                         )}
                       </div>

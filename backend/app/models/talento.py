@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -161,6 +162,76 @@ class PerfilTalentoVecino(Base, TimestampMixin):
         secondary=talento_competencias,
         lazy="selectin",
     )
+    documentos_cv: Mapped[List["DocumentoCvTalento"]] = relationship(
+        back_populates="perfil",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    historial_postulaciones: Mapped[List["PostulacionTalentoHistorial"]] = relationship(
+        back_populates="perfil",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="desc(PostulacionTalentoHistorial.created_at)",
+    )
+
+
+class DocumentoCvTalento(Base, TimestampMixin):
+    """Almacén deduplicado de archivos CV por perfil (3FN, único por perfil_id + sha256_hash)."""
+
+    __tablename__ = "documentos_cv_talento"
+    __table_args__ = (
+        UniqueConstraint("perfil_id", "sha256_hash", name="uq_doc_cv_perfil_sha256"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    perfil_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("perfiles_talento_vecino.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    sha256_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False, default="application/pdf")
+    tamano_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    data_base64: Mapped[str] = mapped_column(Text, nullable=False)
+
+    perfil: Mapped[PerfilTalentoVecino] = relationship(back_populates="documentos_cv")
+
+
+class PostulacionTalentoHistorial(Base, TimestampMixin):
+    """Historial trazable de cada postulación o actualización anexada a un PerfilTalentoVecino único por RUN."""
+
+    __tablename__ = "postulaciones_talento_historial"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    folio: Mapped[str] = mapped_column(String(30), unique=True, nullable=False, index=True)
+    perfil_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("perfiles_talento_vecino.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    oferta_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("ofertas_laborales.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    oferta_titulo: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
+    documento_cv_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("documentos_cv_talento.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    tipo_evento: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="POSTULACION_OFERTA"
+    )
+    estado: Mapped[str] = mapped_column(
+        String(30), nullable=False, default=EstadoPostulacionTalento.RECIBIDA.value
+    )
+    cv_reutilizado: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    resumen_profesional: Mapped[str] = mapped_column(Text, nullable=False)
+    renta_esperada_clp: Mapped[int] = mapped_column(Integer, nullable=False)
+    jornada_deseada: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=JornadaLaboral.COMPLETA.value
+    )
+    modalidad_deseada: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=ModalidadTrabajo.PRESENCIAL.value
+    )
+    ip_origen: Mapped[Optional[str]] = mapped_column(String(60), nullable=True, index=True)
+
+    perfil: Mapped[PerfilTalentoVecino] = relationship(back_populates="historial_postulaciones")
+    documento_cv: Mapped[Optional[DocumentoCvTalento]] = relationship(lazy="selectin")
 
 
 class EducacionTalento(Base):

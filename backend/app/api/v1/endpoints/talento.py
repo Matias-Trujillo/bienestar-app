@@ -16,6 +16,8 @@ from app.models.user import User, UserRole
 from app.schemas.talento import (
     ALLOWED_CV_EXTENSIONS,
     CompetenciaOut,
+    CvCheckIn,
+    CvCheckOut,
     OfertaEstadoIn,
     OfertaLaboralIn,
     OfertaLaboralOut,
@@ -52,6 +54,18 @@ def _construir_content_disposition(filename: str) -> str:
 )
 async def listar_competencias(db: AsyncSession = Depends(get_db)):
     return await TalentoService.listar_competencias(db)
+
+
+@router.post(
+    "/cv-check",
+    response_model=CvCheckOut,
+    summary="Verificar si un RUN ya tiene este mismo archivo CV (SHA-256) registrado para evitar re-subirlo",
+)
+async def verificar_cv_por_hash(
+    payload: CvCheckIn,
+    db: AsyncSession = Depends(get_db),
+):
+    return await TalentoService.verificar_cv_por_hash(db, payload)
 
 
 @router.post(

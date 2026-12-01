@@ -83,6 +83,10 @@ interface PostulacionResult {
   email: string;
   cvFilename?: string | null;
   cvTamanoBytes?: number | null;
+  perfilActualizado?: boolean;
+  tipoEvento?: string;
+  cvReutilizado?: boolean;
+  totalPostulaciones?: number;
   mensaje: string;
   notificaciones?: {
     postulante?: {
@@ -100,6 +104,27 @@ interface PostulacionResult {
       cvEnPlataforma?: boolean;
     };
   };
+}
+
+interface CvCheckResponse {
+  perfilExiste: boolean;
+  cvYaRegistrado: boolean;
+  cvFilename?: string | null;
+  cvTamanoBytes?: number | null;
+  mensaje?: string;
+}
+
+async function calcularSha256Archivo(file: File): Promise<string | null> {
+  try {
+    if (typeof window === 'undefined' || !window.crypto?.subtle) return null;
+    const buffer = await file.arrayBuffer();
+    const digest = await window.crypto.subtle.digest('SHA-256', buffer);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return null;
+  }
 }
 
 export interface ModalTrabajaConNosotrosProps {
@@ -155,6 +180,9 @@ export const TrabajaConNosotrosContent: React.FC<{
   const [cvFile, setCvFile] = useState<File | null>(null);
   const [cvFilename, setCvFilename] = useState<string | null>(null);
   const [cvSizeBytes, setCvSizeBytes] = useState<number>(0);
+  const [cvSha256, setCvSha256] = useState<string | null>(null);
+  const [cvYaRegistrado, setCvYaRegistrado] = useState(false);
+  const [cvCheckMsg, setCvCheckMsg] = useState<string | null>(null);
   const [cvError, setCvError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -216,8 +244,37 @@ export const TrabajaConNosotrosContent: React.FC<{
     );
   };
 
+  useEffect(() => {
+    let cancelado = false;
+    if (!cvSha256 || !isValidRun(run)) {
+      setCvYaRegistrado(false);
+      setCvCheckMsg(null);
+      return;
+    }
+    fetchFromApi<CvCheckResponse>('/talento/cv-check', {
+      method: 'POST',
+      body: JSON.stringify({ run: run.trim(), sha256: cvSha256 }),
+    })
+      .then((res) => {
+        if (cancelado) return;
+        setCvYaRegistrado(Boolean(res.cvYaRegistrado));
+        setCvCheckMsg(res.mensaje || null);
+      })
+      .catch(() => {
+        if (cancelado) return;
+        setCvYaRegistrado(false);
+        setCvCheckMsg(null);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [run, cvSha256]);
+
   const handleCvFile = (file: File | null) => {
     setCvError(null);
+    setCvYaRegistrado(false);
+    setCvCheckMsg(null);
+    setCvSha256(null);
     if (!file) return;
     const lower = file.name.toLowerCase();
     if (!ALLOWED_CV_EXT.some((ext) => lower.endsWith(ext))) {
@@ -232,10 +289,13 @@ export const TrabajaConNosotrosContent: React.FC<{
       setCvError('El archivo supera el límite máximo de 10 MB.');
       return;
     }
-    // Almacenar referencia binaria nativa sin inflar +33% en Base64 en el navegador
+    // Almacenar referencia binaria nativa y calcular SHA-256 para evitar re-subidas duplicadas
     setCvFile(file);
     setCvFilename(file.name);
     setCvSizeBytes(file.size);
+    calcularSha256Archivo(file).then((hash) => {
+      if (hash) setCvSha256(hash);
+    });
   };
 
   const validarPaso1 = (): string | null => {
@@ -359,6 +419,7 @@ export const TrabajaConNosotrosContent: React.FC<{
     setProgresoEnvio({ loaded: 0, total: cvSizeBytes, percent: 0, fase: 'transfiriendo' });
     try {
       const rentaNum = Number(rentaStr.replace(/[^0-9]/g, ''));
+      const reutilizarSinSubir = Boolean(cvYaRegistrado && cvSha256);
       const datos = {
         nombreCompleto: nombreCompleto.trim(),
         run: run.trim(),
@@ -397,11 +458,14 @@ export const TrabajaConNosotrosContent: React.FC<{
         credencialRndSenadis: poseeDiscapacidad ? credencialRnd.trim() || null : null,
         aceptaTratamientoDatos: aceptaDatos,
         ofertaId: ofertaSeleccionadaId,
+        ...(reutilizarSinSubir
+          ? { cvFilename, cvSha256Reutilizado: cvSha256 }
+          : {}),
       };
 
       const formData = new FormData();
       formData.append('datos', JSON.stringify(datos));
-      if (cvFile) {
+      if (cvFile && !reutilizarSinSubir) {
         formData.append('cv', cvFile, cvFile.name);
       }
 
@@ -432,6 +496,9 @@ export const TrabajaConNosotrosContent: React.FC<{
     setCvFile(null);
     setCvFilename(null);
     setCvSizeBytes(0);
+    setCvSha256(null);
+    setCvYaRegistrado(false);
+    setCvCheckMsg(null);
     setEducaciones([]);
     setExperiencias([]);
     setCursos([]);
@@ -539,9 +606,21 @@ export const TrabajaConNosotrosContent: React.FC<{
               <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md shadow-emerald-600/20">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
-              <span className="inline-block px-3 py-0.5 rounded-full text-xs font-mono font-bold bg-white text-emerald-800 border border-emerald-200">
-                Folio {resultado.folio}
-              </span>
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <span className="inline-block px-3 py-0.5 rounded-full text-xs font-mono font-bold bg-white text-emerald-800 border border-emerald-200">
+                  Folio {resultado.folio}
+                </span>
+                {resultado.perfilActualizado && (
+                  <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-[#0c2b45] border border-sky-200">
+                    Anexado a tu perfil ({resultado.totalPostulaciones ?? 1} en historial)
+                  </span>
+                )}
+                {resultado.cvReutilizado && (
+                  <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    ✓ CV reutilizado sin duplicar
+                  </span>
+                )}
+              </div>
               <h3 className="text-lg font-extrabold text-emerald-950">
                 ¡Postulación Enviada Correctamente!
               </h3>
@@ -831,8 +910,17 @@ export const TrabajaConNosotrosContent: React.FC<{
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-emerald-950 truncate">{cvFilename}</p>
                           <p className="text-[11px] text-emerald-700">
-                            {(cvSizeBytes / 1024).toFixed(0)} KB • Listo para enviar adjunto
+                            {formatBytesCompact(cvSizeBytes)} •{' '}
+                            {cvYaRegistrado
+                              ? 'Ya registrado en tu perfil (se reutilizará sin volver a subirlo)'
+                              : 'Listo para enviar adjunto'}
                           </p>
+                          {cvCheckMsg && (
+                            <p className="text-[11px] font-semibold text-[#006799] mt-0.5">
+                              {cvYaRegistrado ? '⚡ ' : 'ℹ '}
+                              {cvCheckMsg}
+                            </p>
+                          )}
                         </div>
                       </div>
                       <button
@@ -841,6 +929,9 @@ export const TrabajaConNosotrosContent: React.FC<{
                           setCvFile(null);
                           setCvFilename(null);
                           setCvSizeBytes(0);
+                          setCvSha256(null);
+                          setCvYaRegistrado(false);
+                          setCvCheckMsg(null);
                           if (fileInputRef.current) fileInputRef.current.value = '';
                         }}
                         className="px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-white hover:bg-rose-50 border border-rose-200 rounded-lg transition cursor-pointer shrink-0"

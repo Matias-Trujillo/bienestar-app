@@ -1,12 +1,13 @@
 """Servicio de negocio del Módulo Vecino y Nuevo Talento — Trabaja con Nosotros (Ley N° 21.015)."""
 import asyncio
 import base64
+import hashlib
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import BackgroundTasks, HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload
 
@@ -16,16 +17,21 @@ from app.models.beneficios import ParametroSistema
 from app.models.talento import (
     CompetenciaCatalogo,
     CursoPerfeccionamiento,
+    DocumentoCvTalento,
     EducacionTalento,
     EstadoPostulacionTalento,
     ExperienciaLaboralTalento,
     OfertaLaboral,
     PerfilTalentoVecino,
+    PostulacionTalentoHistorial,
 )
 from app.models.user import User
 from app.schemas.afiliacion import formatear_run
 from app.schemas.talento import (
     CompetenciaOut,
+    CvCheckIn,
+    CvCheckOut,
+    HistorialPostulacionOut,
     OfertaLaboralIn,
     OfertaLaboralOut,
     PostulacionTalentoIn,
@@ -37,6 +43,7 @@ from app.services.email_service import (
     generar_correos_postulacion_talento,
     obtener_estado_smtp_runtime,
 )
+from app.services.talento_limites_service import TalentoPoliticaLimites
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -84,6 +91,11 @@ COMPETENCIAS_SEMILLA: List[Dict[str, str]] = [
 ]
 
 
+def calcular_sha256_bytes(raw_bytes: bytes) -> str:
+    """Calcula el hash SHA-256 hexadecimal (64 caracteres) para deduplicación de CVs."""
+    return hashlib.sha256(raw_bytes).hexdigest()
+
+
 def _decodificar_cv_base64(raw_data: Optional[str]) -> Optional[bytes]:
     if not raw_data:
         return None
@@ -113,19 +125,54 @@ def _despachar_correos_talento_en_segundo_plano(kwargs: Dict[str, Any]) -> None:
         logger.warning("Fallo en despacho en segundo plano de correos para %s: %s", folio, exc)
 
 
+def _historial_to_out(h: PostulacionTalentoHistorial) -> HistorialPostulacionOut:
+    doc = h.documento_cv
+    return HistorialPostulacionOut(
+        id=h.id,
+        folio=h.folio,
+        fechaIngreso=h.created_at,
+        ofertaId=h.oferta_id,
+        ofertaTitulo=h.oferta_titulo,
+        tipoEvento=h.tipo_evento,
+        estado=h.estado,
+        cvReutilizado=bool(h.cv_reutilizado),
+        cvFilename=doc.filename if doc else None,
+        cvTamanoBytes=doc.tamano_bytes if doc else None,
+        tieneCv=bool(doc is not None),
+        rentaEsperadaClp=h.renta_esperada_clp,
+        jornadaDeseada=h.jornada_deseada,
+        modalidadDeseada=h.modalidad_deseada,
+    )
+
+
 def _perfil_to_out(
     p: PerfilTalentoVecino,
     notificaciones: Optional[Dict[str, Any]] = None,
     mensaje: str = "",
     tiene_cv: Optional[bool] = None,
     cv_tamano_bytes: Optional[int] = None,
+    folio_override: Optional[str] = None,
+    perfil_actualizado: bool = False,
+    tipo_evento: Optional[str] = None,
+    cv_reutilizado: bool = False,
 ) -> PostulacionTalentoOut:
-    cv_presente = tiene_cv if tiene_cv is not None else bool(p.cv_filename)
+    historial_rows = list(p.historial_postulaciones or [])
+    docs_rows = list(p.documentos_cv or [])
+    ultimo_hist = historial_rows[0] if historial_rows else None
+    ultimo_doc = ultimo_hist.documento_cv if (ultimo_hist and ultimo_hist.documento_cv) else (docs_rows[-1] if docs_rows else None)
+
+    cv_tam = cv_tamano_bytes
+    if cv_tam is None and ultimo_doc is not None and ultimo_doc.tamano_bytes:
+        cv_tam = ultimo_doc.tamano_bytes
+
+    cv_presente = tiene_cv if tiene_cv is not None else bool(p.cv_filename or ultimo_doc is not None)
+    tipo_ev_final = tipo_evento or (ultimo_hist.tipo_evento if ultimo_hist else ("POSTULACION_OFERTA" if p.oferta_id else "POSTULACION_ESPONTANEA"))
+
     return PostulacionTalentoOut(
         id=p.id,
-        folio=p.folio,
+        folio=folio_override or p.folio,
         estado=p.estado,
-        fechaIngreso=p.created_at,
+        fechaIngreso=ultimo_hist.created_at if ultimo_hist else p.created_at,
         nombreCompleto=p.nombre_completo,
         run=formatear_run(p.run),
         email=p.email,
@@ -138,11 +185,17 @@ def _perfil_to_out(
         modalidadDeseada=p.modalidad_deseada,
         poseeDiscapacidadLey21015=bool(p.posee_discapacidad_ley_21015),
         credencialRndSenadis=p.credencial_rnd_senadis,
-        cvFilename=p.cv_filename,
-        cvTamanoBytes=cv_tamano_bytes,
+        cvFilename=p.cv_filename or (ultimo_doc.filename if ultimo_doc else None),
+        cvTamanoBytes=cv_tam,
         tieneCv=cv_presente,
         ofertaId=p.oferta_id,
         ofertaTitulo=p.oferta_titulo,
+        perfilActualizado=perfil_actualizado,
+        tipoEvento=tipo_ev_final,
+        cvReutilizado=cv_reutilizado,
+        totalPostulaciones=max(1, len(historial_rows)) if historial_rows else 1,
+        documentosCvCount=len(docs_rows),
+        historial=[_historial_to_out(h) for h in historial_rows],
         competencias=[
             CompetenciaOut(id=c.id, nombre=c.nombre, categoria=c.categoria)
             for c in (p.competencias or [])
@@ -238,6 +291,73 @@ class TalentoService:
         return (settings.SMTP_FROM_EMAIL or "bienestar@mperalillo.cl").strip()
 
     @staticmethod
+    async def verificar_cv_por_hash(db: AsyncSession, payload: CvCheckIn) -> CvCheckOut:
+        """Verifica si un RUN ya tiene este mismo archivo CV (SHA-256) registrado para evitar re-subirlo."""
+        perfil_id = await db.scalar(
+            select(PerfilTalentoVecino.id)
+            .where(PerfilTalentoVecino.run == payload.run)
+            .order_by(PerfilTalentoVecino.id.asc())
+        )
+        if not perfil_id:
+            return CvCheckOut(perfilExiste=False, cvYaRegistrado=False)
+
+        doc = (
+            await db.execute(
+                select(
+                    DocumentoCvTalento.filename,
+                    DocumentoCvTalento.tamano_bytes,
+                ).where(
+                    DocumentoCvTalento.perfil_id == perfil_id,
+                    DocumentoCvTalento.sha256_hash == payload.sha256,
+                )
+            )
+        ).first()
+        if not doc:
+            return CvCheckOut(
+                perfilExiste=True,
+                cvYaRegistrado=False,
+                mensaje="Se detectó tu perfil existente; este CV se guardará como una nueva versión en tu historial.",
+            )
+        return CvCheckOut(
+            perfilExiste=True,
+            cvYaRegistrado=True,
+            cvFilename=doc.filename,
+            cvTamanoBytes=doc.tamano_bytes,
+            mensaje="Este mismo archivo CV ya está registrado en tu perfil y se reutilizará sin volver a subirlo.",
+        )
+
+    @staticmethod
+    async def _cargar_perfil_por_run(db: AsyncSession, run_norm: str) -> Optional[PerfilTalentoVecino]:
+        """Obtiene el perfil único asociado a un RUN sin traer el blob Base64 del CV."""
+        return await db.scalar(
+            select(PerfilTalentoVecino)
+            .options(
+                defer(PerfilTalentoVecino.cv_data_base64),
+                selectinload(PerfilTalentoVecino.educaciones),
+                selectinload(PerfilTalentoVecino.experiencias),
+                selectinload(PerfilTalentoVecino.cursos),
+                selectinload(PerfilTalentoVecino.competencias),
+            )
+            .where(PerfilTalentoVecino.run == run_norm)
+            .order_by(PerfilTalentoVecino.id.asc())
+        )
+
+    @staticmethod
+    async def _generar_folio_unico(db: AsyncSession) -> str:
+        anio = datetime.now(timezone.utc).year
+        total_hist = await db.scalar(select(func.count(PostulacionTalentoHistorial.id))) or 0
+        total_perf = await db.scalar(select(func.count(PerfilTalentoVecino.id))) or 0
+        seq = max(total_hist, total_perf) + 1
+        folio = f"TAL-{anio}-{seq:05d}"
+        while (
+            await db.scalar(select(PostulacionTalentoHistorial.id).where(PostulacionTalentoHistorial.folio == folio))
+            or await db.scalar(select(PerfilTalentoVecino.id).where(PerfilTalentoVecino.folio == folio))
+        ):
+            seq += 1
+            folio = f"TAL-{anio}-{seq:05d}"
+        return folio
+
+    @staticmethod
     async def crear_postulacion(
         db: AsyncSession,
         payload: PostulacionTalentoIn,
@@ -245,27 +365,6 @@ class TalentoService:
         background_tasks: Optional[BackgroundTasks] = None,
         cv_bytes_override: Optional[bytes] = None,
     ) -> PostulacionTalentoOut:
-        anio = datetime.now(timezone.utc).year
-        total_actual = await db.scalar(select(func.count(PerfilTalentoVecino.id))) or 0
-        folio = f"TAL-{anio}-{total_actual + 1:05d}"
-
-        # Garantizar unicidad del folio
-        while await db.scalar(select(PerfilTalentoVecino.id).where(PerfilTalentoVecino.folio == folio)):
-            total_actual += 1
-            folio = f"TAL-{anio}-{total_actual + 1:05d}"
-
-        competencias_objs: List[CompetenciaCatalogo] = []
-        if payload.competenciaIds:
-            competencias_objs = list(
-                (
-                    await db.scalars(
-                        select(CompetenciaCatalogo).where(
-                            CompetenciaCatalogo.id.in_(payload.competenciaIds)
-                        )
-                    )
-                ).all()
-            )
-
         oferta_obj: Optional[OfertaLaboral] = None
         oferta_label: Optional[str] = None
         if payload.ofertaId:
@@ -281,6 +380,29 @@ class TalentoService:
                     detail="La oferta laboral seleccionada ya no se encuentra disponible.",
                 )
             oferta_label = f"{oferta_obj.codigo} — {oferta_obj.titulo}"[:180]
+
+        # 1. Buscar perfil único por RUN y validar políticas de límites (3FN + anti-duplicación)
+        perfil_existente = await TalentoService._cargar_perfil_por_run(db, payload.run)
+        tipo_evento = await TalentoPoliticaLimites.validar_y_clasificar(
+            db,
+            perfil_existente=perfil_existente,
+            oferta_id=oferta_obj.id if oferta_obj else None,
+            ip_origen=ip_origen,
+        )
+
+        folio = await TalentoService._generar_folio_unico(db)
+
+        competencias_objs: List[CompetenciaCatalogo] = []
+        if payload.competenciaIds:
+            competencias_objs = list(
+                (
+                    await db.scalars(
+                        select(CompetenciaCatalogo).where(
+                            CompetenciaCatalogo.id.in_(payload.competenciaIds)
+                        )
+                    )
+                ).all()
+            )
 
         educaciones_objs = [
             EducacionTalento(
@@ -316,41 +438,168 @@ class TalentoService:
             for cur in payload.cursos
         ]
 
-        perfil = PerfilTalentoVecino(
-            folio=folio,
-            nombre_completo=payload.nombreCompleto.strip(),
-            run=payload.run,
-            email=payload.email,
-            telefono=payload.telefono.strip(),
-            direccion=payload.direccion.strip(),
-            comuna=payload.comuna.strip(),
-            resumen_profesional=payload.resumenProfesional.strip(),
-            renta_esperada_clp=payload.rentaEsperadaClp,
-            jornada_deseada=payload.jornadaDeseada,
-            modalidad_deseada=payload.modalidadDeseada,
-            posee_discapacidad_ley_21015=payload.poseeDiscapacidadLey21015,
-            credencial_rnd_senadis=(payload.credencialRndSenadis or "").strip() or None,
-            acepta_tratamiento_datos=payload.aceptaTratamientoDatos,
-            cv_filename=(payload.cvFilename or "").strip() or None,
-            cv_content_type=(payload.cvContentType or "").strip() or None,
-            cv_data_base64=payload.cvDataBase64,
-            estado=EstadoPostulacionTalento.RECIBIDA.value,
-            oferta_id=oferta_obj.id if oferta_obj else None,
-            oferta_titulo=oferta_label,
-            competencias=competencias_objs,
-            educaciones=educaciones_objs,
-            experiencias=experiencias_objs,
-            cursos=cursos_objs,
+        # 2. Resolver CV con deduplicación SHA-256 (sin duplicar archivos idénticos en BD ni red)
+        cv_bytes: Optional[bytes] = (
+            cv_bytes_override
+            if cv_bytes_override is not None
+            else _decodificar_cv_base64(payload.cvDataBase64)
+        )
+        doc_cv_existente: Optional[DocumentoCvTalento] = None
+        cv_reutilizado = False
+        cv_sha256: Optional[str] = None
+
+        if payload.cvSha256Reutilizado and not cv_bytes:
+            if not perfil_existente:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No existe un perfil previo para reutilizar el CV. Adjunta el archivo para continuar.",
+                )
+            doc_cv_existente = await db.scalar(
+                select(DocumentoCvTalento).where(
+                    DocumentoCvTalento.perfil_id == perfil_existente.id,
+                    DocumentoCvTalento.sha256_hash == payload.cvSha256Reutilizado,
+                )
+            )
+            if not doc_cv_existente:
+                raise HTTPException(
+                    status_code=400,
+                    detail="El archivo CV referenciado no se encontró en tu perfil. Adjúntalo nuevamente.",
+                )
+            cv_reutilizado = True
+            cv_sha256 = doc_cv_existente.sha256_hash
+            cv_bytes = _decodificar_cv_base64(doc_cv_existente.data_base64)
+        elif cv_bytes:
+            cv_sha256 = calcular_sha256_bytes(cv_bytes)
+            if perfil_existente is not None:
+                doc_cv_existente = await db.scalar(
+                    select(DocumentoCvTalento).where(
+                        DocumentoCvTalento.perfil_id == perfil_existente.id,
+                        DocumentoCvTalento.sha256_hash == cv_sha256,
+                    )
+                )
+                if doc_cv_existente is not None:
+                    cv_reutilizado = True
+
+        cv_filename_final = (
+            doc_cv_existente.filename
+            if doc_cv_existente is not None
+            else ((payload.cvFilename or "").strip() or None)
+        )
+        cv_content_type_final = (
+            doc_cv_existente.content_type
+            if doc_cv_existente is not None
+            else ((payload.cvContentType or "").strip() or "application/pdf")
+        )
+        cv_b64_nuevo: Optional[str] = None
+        if cv_bytes and doc_cv_existente is None:
+            cv_b64_nuevo = payload.cvDataBase64 or base64.b64encode(cv_bytes).decode("ascii")
+
+        # 3. Crear o actualizar el Perfil Único por RUN
+        perfil_actualizado = perfil_existente is not None
+        if perfil_existente is not None:
+            perfil = perfil_existente
+            perfil.folio = folio
+            perfil.nombre_completo = payload.nombreCompleto.strip()
+            perfil.email = payload.email
+            perfil.telefono = payload.telefono.strip()
+            perfil.direccion = payload.direccion.strip()
+            perfil.comuna = payload.comuna.strip()
+            perfil.resumen_profesional = payload.resumenProfesional.strip()
+            perfil.renta_esperada_clp = payload.rentaEsperadaClp
+            perfil.jornada_deseada = payload.jornadaDeseada
+            perfil.modalidad_deseada = payload.modalidadDeseada
+            perfil.posee_discapacidad_ley_21015 = payload.poseeDiscapacidadLey21015
+            perfil.credencial_rnd_senadis = (payload.credencialRndSenadis or "").strip() or None
+            perfil.acepta_tratamiento_datos = payload.aceptaTratamientoDatos
+            perfil.estado = EstadoPostulacionTalento.RECIBIDA.value
+            perfil.oferta_id = oferta_obj.id if oferta_obj else None
+            perfil.oferta_titulo = oferta_label
+            if cv_filename_final:
+                perfil.cv_filename = cv_filename_final
+                perfil.cv_content_type = cv_content_type_final
+            if cv_b64_nuevo is not None:
+                perfil.cv_data_base64 = cv_b64_nuevo
+            if competencias_objs:
+                perfil.competencias = competencias_objs
+            if educaciones_objs:
+                perfil.educaciones = educaciones_objs
+            if experiencias_objs:
+                perfil.experiencias = experiencias_objs
+            if cursos_objs:
+                perfil.cursos = cursos_objs
+            db.add(perfil)
+            await db.flush()
+        else:
+            perfil = PerfilTalentoVecino(
+                folio=folio,
+                nombre_completo=payload.nombreCompleto.strip(),
+                run=payload.run,
+                email=payload.email,
+                telefono=payload.telefono.strip(),
+                direccion=payload.direccion.strip(),
+                comuna=payload.comuna.strip(),
+                resumen_profesional=payload.resumenProfesional.strip(),
+                renta_esperada_clp=payload.rentaEsperadaClp,
+                jornada_deseada=payload.jornadaDeseada,
+                modalidad_deseada=payload.modalidadDeseada,
+                posee_discapacidad_ley_21015=payload.poseeDiscapacidadLey21015,
+                credencial_rnd_senadis=(payload.credencialRndSenadis or "").strip() or None,
+                acepta_tratamiento_datos=payload.aceptaTratamientoDatos,
+                cv_filename=cv_filename_final,
+                cv_content_type=cv_content_type_final if cv_filename_final else None,
+                cv_data_base64=cv_b64_nuevo,
+                estado=EstadoPostulacionTalento.RECIBIDA.value,
+                oferta_id=oferta_obj.id if oferta_obj else None,
+                oferta_titulo=oferta_label,
+                competencias=competencias_objs,
+                educaciones=educaciones_objs,
+                experiencias=experiencias_objs,
+                cursos=cursos_objs,
+            )
+            db.add(perfil)
+            await db.flush()
+
+        perfil_id = perfil.id
+
+        # 4. Guardar documento CV único (solo si es nuevo para este perfil)
+        doc_cv_final = doc_cv_existente
+        if doc_cv_final is None and cv_bytes and cv_sha256 and cv_filename_final and cv_b64_nuevo:
+            doc_cv_final = DocumentoCvTalento(
+                perfil_id=perfil_id,
+                sha256_hash=cv_sha256,
+                filename=cv_filename_final,
+                content_type=cv_content_type_final,
+                tamano_bytes=len(cv_bytes),
+                data_base64=cv_b64_nuevo,
+            )
+            db.add(doc_cv_final)
+            await db.flush()
+
+        # 5. Anexar entrada trazable en el historial del perfil
+        db.add(
+            PostulacionTalentoHistorial(
+                folio=folio,
+                perfil_id=perfil_id,
+                oferta_id=oferta_obj.id if oferta_obj else None,
+                oferta_titulo=oferta_label,
+                documento_cv_id=doc_cv_final.id if doc_cv_final else None,
+                tipo_evento=tipo_evento,
+                estado=EstadoPostulacionTalento.RECIBIDA.value,
+                cv_reutilizado=cv_reutilizado,
+                resumen_profesional=perfil.resumen_profesional,
+                renta_esperada_clp=perfil.renta_esperada_clp,
+                jornada_deseada=perfil.jornada_deseada,
+                modalidad_deseada=perfil.modalidad_deseada,
+                ip_origen=ip_origen,
+            )
         )
 
         # Sincronizar parámetros SMTP y resolver correo receptor antes de cerrar la transacción
         await sincronizar_smtp_desde_db(db)
         email_institucion = await TalentoService._resolver_email_institucional(db)
 
-        db.add(perfil)
-        await db.flush()
-        perfil_id = perfil.id
-
+        nota_perfil = "anexada al perfil existente" if perfil_actualizado else "nuevo perfil creado"
+        nota_cv = " (CV reutilizado por SHA-256)" if cv_reutilizado else ""
         db.add(
             AuditLog(
                 usuario_nombre=perfil.nombre_completo,
@@ -361,7 +610,8 @@ class TalentoService:
                 recurso_tipo="PerfilTalentoVecino",
                 recurso_id=folio,
                 detalles=(
-                    f"Postulación {folio} recibida de {perfil.nombre_completo} ({perfil.email})"
+                    f"Postulación {folio} [{tipo_evento}] ({nota_perfil}{nota_cv}) de "
+                    f"{perfil.nombre_completo} ({perfil.email})"
                     + (f" para oferta {oferta_label}." if oferta_label else " (postulación espontánea).")
                     + f" Correos derivados a postulante ({perfil.email}) e institución ({email_institucion})."
                 ),
@@ -372,31 +622,31 @@ class TalentoService:
 
         perfil_cargado = await TalentoService._cargar_perfil_completo(db, perfil_id)
 
-        cv_bytes = (
-            cv_bytes_override
-            if cv_bytes_override is not None
-            else _decodificar_cv_base64(payload.cvDataBase64)
-        )
-        cv_size_bytes = len(cv_bytes) if cv_bytes else None
+        cv_size_bytes = doc_cv_final.tamano_bytes if doc_cv_final else (len(cv_bytes) if cv_bytes else None)
+        comp_actuales = list(perfil_cargado.competencias or [])
+        edu_actuales = list(perfil_cargado.educaciones or [])
+        exp_actuales = list(perfil_cargado.experiencias or [])
+        cur_actuales = list(perfil_cargado.cursos or [])
+
         competencias_txt = (
-            ", ".join(c.nombre for c in competencias_objs) if competencias_objs else "Sin competencias seleccionadas"
+            ", ".join(c.nombre for c in comp_actuales) if comp_actuales else "Sin competencias seleccionadas"
         )
         edu_txt = (
-            "; ".join(f"{e.titulo} — {e.institucion} ({e.estado_estudios})" for e in educaciones_objs)
-            if educaciones_objs
+            "; ".join(f"{e.titulo} — {e.institucion} ({e.estado_estudios})" for e in edu_actuales)
+            if edu_actuales
             else "No informada"
         )
         exp_txt = (
             "; ".join(
                 f"{ex.cargo} en {ex.empresa} ({ex.anio_inicio or '?'}-{'Actual' if ex.actualmente_trabajando else (ex.anio_termino or '?')})"
-                for ex in experiencias_objs
+                for ex in exp_actuales
             )
-            if experiencias_objs
+            if exp_actuales
             else "No informada"
         )
         cur_txt = (
-            "; ".join(f"{cu.nombre_curso} ({cu.institucion})" for cu in cursos_objs)
-            if cursos_objs
+            "; ".join(f"{cu.nombre_curso} ({cu.institucion})" for cu in cur_actuales)
+            if cur_actuales
             else "No informados"
         )
 
@@ -417,9 +667,9 @@ class TalentoService:
             "educacion_resumen": edu_txt,
             "experiencia_resumen": exp_txt,
             "cursos_resumen": cur_txt,
-            "cv_filename": perfil_cargado.cv_filename,
+            "cv_filename": cv_filename_final,
             "cv_bytes": cv_bytes,
-            "cv_content_type": perfil_cargado.cv_content_type,
+            "cv_content_type": cv_content_type_final,
             "posee_discapacidad": perfil_cargado.posee_discapacidad_ley_21015,
             "credencial_rnd": perfil_cargado.credencial_rnd_senadis,
             "oferta_label": oferta_label,
@@ -427,7 +677,6 @@ class TalentoService:
         }
 
         if background_tasks is not None:
-            # Despacho asíncrono inmediato en segundo plano: la respuesta HTTP 201 no espera a SMTP
             background_tasks.add_task(_despachar_correos_talento_en_segundo_plano, email_kwargs)
             cv_en_plataforma = bool(cv_size_bytes and cv_size_bytes > MAX_CV_SMTP_ATTACHMENT_BYTES)
             notificaciones = {
@@ -442,7 +691,7 @@ class TalentoService:
                     "enviadoSmtp": True,
                     "enSegundoPlano": True,
                     "errorSmtp": None,
-                    "cvAdjunto": bool(perfil_cargado.cv_filename and cv_bytes and not cv_en_plataforma),
+                    "cvAdjunto": bool(cv_filename_final and cv_bytes and not cv_en_plataforma),
                     "cvEnPlataforma": cv_en_plataforma,
                 },
             }
@@ -464,24 +713,35 @@ class TalentoService:
                         "destinatario": email_institucion,
                         "enviadoSmtp": False,
                         "errorSmtp": str(exc),
-                        "cvAdjunto": bool(perfil_cargado.cv_filename and cv_bytes),
+                        "cvAdjunto": bool(cv_filename_final and cv_bytes),
                     },
                 }
+
+        prefijo_msg = (
+            f"¡Postulación {folio} anexada a tu perfil existente!"
+            if perfil_actualizado
+            else f"¡Postulación {folio} registrada con éxito!"
+        )
+        extra_cv = " Reutilizamos tu CV previamente guardado sin duplicarlo." if cv_reutilizado else ""
 
         return _perfil_to_out(
             perfil_cargado,
             notificaciones=notificaciones,
             mensaje=(
-                f"¡Postulación {folio} registrada con éxito! Estamos enviando tu comprobante a "
+                f"{prefijo_msg}{extra_cv} Estamos enviando tu comprobante a "
                 f"{perfil_cargado.email} y notificando a Gestión de Personas ({email_institucion})."
             ),
-            tiene_cv=bool(perfil_cargado.cv_filename and (cv_bytes or payload.cvDataBase64)),
+            tiene_cv=bool(cv_filename_final and (doc_cv_final or cv_bytes)),
             cv_tamano_bytes=cv_size_bytes,
+            folio_override=folio,
+            perfil_actualizado=perfil_actualizado,
+            tipo_evento=tipo_evento,
+            cv_reutilizado=cv_reutilizado,
         )
 
     @staticmethod
     async def _cargar_perfil_completo(db: AsyncSession, perfil_id: int) -> PerfilTalentoVecino:
-        """Recarga un PerfilTalentoVecino con todas sus relaciones 3FN sin traer el blob Base64 del CV."""
+        """Recarga un PerfilTalentoVecino con todas sus relaciones 3FN sin traer blobs Base64."""
         perfil = await db.scalar(
             select(PerfilTalentoVecino)
             .options(
@@ -490,8 +750,13 @@ class TalentoService:
                 selectinload(PerfilTalentoVecino.experiencias),
                 selectinload(PerfilTalentoVecino.cursos),
                 selectinload(PerfilTalentoVecino.competencias),
+                selectinload(PerfilTalentoVecino.documentos_cv).defer(DocumentoCvTalento.data_base64),
+                selectinload(PerfilTalentoVecino.historial_postulaciones)
+                .selectinload(PostulacionTalentoHistorial.documento_cv)
+                .defer(DocumentoCvTalento.data_base64),
             )
             .where(PerfilTalentoVecino.id == perfil_id)
+            .execution_options(populate_existing=True)
         )
         if not perfil:
             raise HTTPException(status_code=404, detail="Postulación no encontrada tras persistencia.")
@@ -517,8 +782,13 @@ class TalentoService:
                 selectinload(PerfilTalentoVecino.experiencias),
                 selectinload(PerfilTalentoVecino.cursos),
                 selectinload(PerfilTalentoVecino.competencias),
+                selectinload(PerfilTalentoVecino.documentos_cv).defer(DocumentoCvTalento.data_base64),
+                selectinload(PerfilTalentoVecino.historial_postulaciones)
+                .selectinload(PostulacionTalentoHistorial.documento_cv)
+                .defer(DocumentoCvTalento.data_base64),
             )
-            .order_by(PerfilTalentoVecino.created_at.desc())
+            .order_by(PerfilTalentoVecino.updated_at.desc(), PerfilTalentoVecino.created_at.desc())
+            .execution_options(populate_existing=True)
         )
         if jornada:
             stmt = stmt.where(PerfilTalentoVecino.jornada_deseada == jornada)
@@ -527,7 +797,15 @@ class TalentoService:
         if solo_ley_21015:
             stmt = stmt.where(PerfilTalentoVecino.posee_discapacidad_ley_21015 == True)  # noqa: E712
         if oferta_id is not None:
-            stmt = stmt.where(PerfilTalentoVecino.oferta_id == oferta_id)
+            subq = select(PostulacionTalentoHistorial.perfil_id).where(
+                PostulacionTalentoHistorial.oferta_id == oferta_id
+            )
+            stmt = stmt.where(
+                or_(
+                    PerfilTalentoVecino.oferta_id == oferta_id,
+                    PerfilTalentoVecino.id.in_(subq),
+                )
+            )
 
         result_rows = (await db.execute(stmt)).all()
         if q and q.strip():
@@ -540,12 +818,13 @@ class TalentoService:
                 or needle in (p.email or "").lower()
                 or needle in (p.folio or "").lower()
                 or needle in (p.resumen_profesional or "").lower()
+                or any(needle in h.folio.lower() for h in (p.historial_postulaciones or []))
                 or any(needle in c.nombre.lower() for c in (p.competencias or []))
             ]
         return [
             _perfil_to_out(
                 p,
-                tiene_cv=bool(p.cv_filename and b64_len),
+                tiene_cv=bool((p.cv_filename and b64_len) or (p.documentos_cv and len(p.documentos_cv) > 0)),
                 cv_tamano_bytes=_estimar_bytes_desde_len_base64(b64_len),
             )
             for p, b64_len in result_rows
@@ -553,7 +832,26 @@ class TalentoService:
 
     @staticmethod
     async def obtener_cv_descarga(db: AsyncSession, folio: str) -> Tuple[str, str, bytes]:
-        """Proyección SQL directa de 3 columnas (evita cargar el ORM completo y sus 4 relaciones)."""
+        """Resuelve primero el CV exacto del folio en `postulaciones_talento_historial`, con fallback al perfil."""
+        row_hist = (
+            await db.execute(
+                select(
+                    DocumentoCvTalento.filename,
+                    DocumentoCvTalento.content_type,
+                    DocumentoCvTalento.data_base64,
+                )
+                .join(
+                    PostulacionTalentoHistorial,
+                    PostulacionTalentoHistorial.documento_cv_id == DocumentoCvTalento.id,
+                )
+                .where(PostulacionTalentoHistorial.folio == folio)
+            )
+        ).first()
+        if row_hist and row_hist.data_base64 and row_hist.filename:
+            raw = _decodificar_cv_base64(row_hist.data_base64)
+            if raw:
+                return row_hist.filename, (row_hist.content_type or "application/pdf"), raw
+
         row = (
             await db.execute(
                 select(
@@ -573,8 +871,14 @@ class TalentoService:
     @staticmethod
     async def _oferta_to_out(db: AsyncSession, o: OfertaLaboral) -> OfertaLaboralOut:
         count = await db.scalar(
-            select(func.count(PerfilTalentoVecino.id)).where(PerfilTalentoVecino.oferta_id == o.id)
+            select(func.count(func.distinct(PostulacionTalentoHistorial.perfil_id))).where(
+                PostulacionTalentoHistorial.oferta_id == o.id
+            )
         ) or 0
+        if count == 0:
+            count = await db.scalar(
+                select(func.count(PerfilTalentoVecino.id)).where(PerfilTalentoVecino.oferta_id == o.id)
+            ) or 0
         return OfertaLaboralOut(
             id=o.id,
             codigo=o.codigo,

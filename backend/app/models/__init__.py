@@ -32,6 +32,7 @@ from app.models.finanzas import (
 from app.models.talento import (
     CompetenciaCatalogo,
     CursoPerfeccionamiento,
+    DocumentoCvTalento,
     EducacionTalento,
     EstadoPostulacionTalento,
     ExperienciaLaboralTalento,
@@ -39,6 +40,7 @@ from app.models.talento import (
     ModalidadTrabajo,
     OfertaLaboral,
     PerfilTalentoVecino,
+    PostulacionTalentoHistorial,
     talento_competencias,
 )
 
@@ -67,6 +69,7 @@ __all__ = [
     "DetalleNominaMasiva",
     "CompetenciaCatalogo",
     "CursoPerfeccionamiento",
+    "DocumentoCvTalento",
     "EducacionTalento",
     "EstadoPostulacionTalento",
     "ExperienciaLaboralTalento",
@@ -74,5 +77,6 @@ __all__ = [
     "ModalidadTrabajo",
     "OfertaLaboral",
     "PerfilTalentoVecino",
+    "PostulacionTalentoHistorial",
     "talento_competencias",
 ]

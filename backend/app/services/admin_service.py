@@ -520,6 +520,8 @@ class AdminService:
 
         # 1. Vaciar tablas transaccionales en orden estricto de integridad referencial (hijas -> padres)
         tablas_transaccionales = (
+            "postulaciones_talento_historial",
+            "documentos_cv_talento",
             "talento_competencias",
             "cursos_perfeccionamiento",
             "educacion_talento",
@@ -639,7 +641,7 @@ class AdminService:
             recurso_tipo="Sistema",
             recurso_id="GLOBAL",
             detalles=(
-                f"Reinicio integral Día 1 ejecutado: 18 tablas transaccionales vaciadas, "
+                f"Reinicio integral Día 1 ejecutado: {len(tablas_transaccionales)} tablas transaccionales vaciadas, "
                 f"permisos restablecidos y exactamente {len(SEED_USERS)} cuentas oficiales de Peralillo activas."
             ),
         )

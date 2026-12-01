@@ -3,17 +3,20 @@ import base64
 import json
 import httpx
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import func, select
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
+from app.models.talento import DocumentoCvTalento, PerfilTalentoVecino, PostulacionTalentoHistorial
 from app.models.user import User, UserRole
 from app.schemas.talento import OfertaLaboralIn, PostulacionTalentoIn
 from app.services.email_service import (
     MAX_CV_SMTP_ATTACHMENT_BYTES,
     generar_correos_postulacion_talento,
 )
-from app.services.talento_service import TalentoService
+from app.services.talento_service import TalentoService, calcular_sha256_bytes
 from main import app
 
 
@@ -427,3 +430,220 @@ def test_umbral_smtp_5mb_y_fallback_sin_adjunto_garantizan_correo_institucional(
         ("bperalillo@gmail.com", True),
         ("bperalillo@gmail.com", False),
     ]
+
+
+@pytest.mark.asyncio
+async def test_perfil_unico_por_run_historial_y_deduplicacion_sha256(
+    db_session, usuario_admin, monkeypatch
+):
+    """Un RUN mantiene 1 perfil único, acumula historial, evita duplicar CVs idénticos y versiona CVs distintos."""
+    oferta_a = await TalentoService.crear_oferta(
+        db_session,
+        OfertaLaboralIn(
+            titulo="Contador Auditor A",
+            unidad="DAF",
+            descripcion="Gestión contable y presupuestaria municipal para la dirección de finanzas.",
+            jornada="completa",
+            modalidad="presencial",
+        ),
+        usuario_admin,
+    )
+    oferta_b = await TalentoService.crear_oferta(
+        db_session,
+        OfertaLaboralIn(
+            titulo="Analista Presupuestario B",
+            unidad="SECPLA",
+            descripcion="Análisis de presupuestos, proyectos municipales y control financiero.",
+            jornada="completa",
+            modalidad="hibrida",
+        ),
+        usuario_admin,
+    )
+
+    monkeypatch.setattr(
+        "app.services.talento_service._despachar_correos_talento_en_segundo_plano",
+        lambda _kwargs: None,
+    )
+
+    async def _override_db():
+        yield db_session
+
+    async def _override_admin():
+        return usuario_admin
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_current_user] = _override_admin
+    try:
+        cv_v1 = b"%PDF-1.4\n%CV Version 1 Unica\n"
+        cv_v2 = b"%PDF-1.4\n%CV Version 2 Actualizada\n"
+        sha_v1 = calcular_sha256_bytes(cv_v1)
+
+        base_datos = _payload_valido(
+            run="18.456.789-K",
+            educaciones=[],
+            experiencias=[],
+            cursos=[],
+        )
+        base_datos.pop("cvFilename", None)
+        base_datos.pop("cvContentType", None)
+        base_datos.pop("cvDataBase64", None)
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Primera postulación a Oferta A con CV v1 -> crea perfil único
+            r1 = await client.post(
+                "/api/v1/talento/postulaciones/multipart",
+                data={"datos": json.dumps({**base_datos, "ofertaId": oferta_a.id})},
+                files={"cv": ("CV_v1.pdf", cv_v1, "application/pdf")},
+            )
+            assert r1.status_code == 201, r1.text
+            d1 = r1.json()
+            assert d1["perfilActualizado"] is False
+            assert d1["tipoEvento"] == "POSTULACION_OFERTA"
+            assert d1["cvReutilizado"] is False
+            assert d1["totalPostulaciones"] == 1
+            assert d1["documentosCvCount"] == 1
+
+            # 2. Pre-chequeo SHA-256 detecta que el mismo CV ya existe para este RUN
+            chk = await client.post(
+                "/api/v1/talento/cv-check",
+                json={"run": "18.456.789-K", "sha256": sha_v1},
+            )
+            assert chk.status_code == 200
+            assert chk.json()["perfilExiste"] is True
+            assert chk.json()["cvYaRegistrado"] is True
+
+            # 3. Actualización a la misma Oferta A reutilizando SHA-256 SIN volver a subir bytes del CV
+            r2 = await client.post(
+                "/api/v1/talento/postulaciones/multipart",
+                data={
+                    "datos": json.dumps(
+                        {
+                            **base_datos,
+                            "ofertaId": oferta_a.id,
+                            "cvFilename": "CV_v1.pdf",
+                            "cvSha256Reutilizado": sha_v1,
+                        }
+                    )
+                },
+            )
+            assert r2.status_code == 201, r2.text
+            d2 = r2.json()
+            assert d2["perfilActualizado"] is True
+            assert d2["tipoEvento"] == "ACTUALIZACION_OFERTA"
+            assert d2["cvReutilizado"] is True
+            assert d2["totalPostulaciones"] == 2
+            assert d2["documentosCvCount"] == 1  # Cero archivos duplicados!
+
+            # 4. 3er envío a la MISMA Oferta A en <10 días -> bloqueado HTTP 429
+            r3_bloqueado = await client.post(
+                "/api/v1/talento/postulaciones/multipart",
+                data={
+                    "datos": json.dumps(
+                        {
+                            **base_datos,
+                            "ofertaId": oferta_a.id,
+                            "cvFilename": "CV_v1.pdf",
+                            "cvSha256Reutilizado": sha_v1,
+                        }
+                    )
+                },
+            )
+            assert r3_bloqueado.status_code == 429
+
+            # 5. Postulación a Oferta B con CV v2 distinto -> se anexa al mismo perfil y guarda 2ª versión de CV
+            r4 = await client.post(
+                "/api/v1/talento/postulaciones/multipart",
+                data={"datos": json.dumps({**base_datos, "ofertaId": oferta_b.id})},
+                files={"cv": ("CV_v2.pdf", cv_v2, "application/pdf")},
+            )
+            assert r4.status_code == 201, r4.text
+            d4 = r4.json()
+            assert d4["perfilActualizado"] is True
+            assert d4["tipoEvento"] == "POSTULACION_OFERTA"
+            assert d4["cvReutilizado"] is False
+            assert d4["totalPostulaciones"] == 3
+            assert d4["documentosCvCount"] == 2
+
+            # Verificar integridad BD: exactamente 1 perfil, 2 documentos CV únicos, 3 entradas en historial
+            assert (await db_session.scalar(select(func.count(PerfilTalentoVecino.id)))) == 1
+            assert (await db_session.scalar(select(func.count(DocumentoCvTalento.id)))) == 2
+            assert (await db_session.scalar(select(func.count(PostulacionTalentoHistorial.id)))) == 3
+
+            # Oferta A cuenta 1 postulante único (pese a 2 envíos)
+            ofertas = await TalentoService.listar_ofertas(db_session, solo_activas=True)
+            mapa_counts = {o.id: o.postulacionesCount for o in ofertas}
+            assert mapa_counts[oferta_a.id] == 1
+            assert mapa_counts[oferta_b.id] == 1
+
+            # Descarga histórica exacta: folio d1 entrega cv_v1 y folio d4 entrega cv_v2
+            dl1 = await client.get(f"/api/v1/talento/postulaciones/{d1['folio']}/cv")
+            dl4 = await client.get(f"/api/v1/talento/postulaciones/{d4['folio']}/cv")
+            assert dl1.status_code == 200 and dl1.content == cv_v1
+            assert dl4.status_code == 200 and dl4.content == cv_v2
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_limites_3_ofertas_distintas_2_espontaneas_y_ip_compartida_permitida(
+    db_session, usuario_admin
+):
+    """Valida máx. 3 ofertas/30d, máx. 2 espontáneas/30d por RUN y permite varios RUNs desde misma IP."""
+    ofertas = []
+    for idx in range(1, 5):
+        of = await TalentoService.crear_oferta(
+            db_session,
+            OfertaLaboralIn(
+                titulo=f"Cargo Municipal {idx}",
+                unidad="Municipalidad",
+                descripcion=f"Descripción detallada del cargo municipal número {idx} en Peralillo.",
+                jornada="completa",
+                modalidad="presencial",
+            ),
+            usuario_admin,
+        )
+        ofertas.append(of)
+
+    # 1. Mismo RUN postula a 3 ofertas distintas -> OK; 4ª oferta -> 429
+    for idx in range(3):
+        out = await TalentoService.crear_postulacion(
+            db_session,
+            PostulacionTalentoIn(**_payload_valido(run="18.456.789-K", ofertaId=ofertas[idx].id)),
+            ip_origen="200.54.10.25",
+        )
+        assert out.ofertaId == ofertas[idx].id
+
+    with pytest.raises(HTTPException) as exc_4ta:
+        await TalentoService.crear_postulacion(
+            db_session,
+            PostulacionTalentoIn(**_payload_valido(run="18.456.789-K", ofertaId=ofertas[3].id)),
+            ip_origen="200.54.10.25",
+        )
+    assert exc_4ta.value.status_code == 429
+
+    # 2. Mismo RUN envía 2 postulaciones espontáneas -> OK; 3ª espontánea en 30 días -> 429
+    for _ in range(2):
+        out_esp = await TalentoService.crear_postulacion(
+            db_session,
+            PostulacionTalentoIn(**_payload_valido(run="18.456.789-K", ofertaId=None)),
+            ip_origen="200.54.10.25",
+        )
+        assert out_esp.tipoEvento == "POSTULACION_ESPONTANEA"
+
+    with pytest.raises(HTTPException) as exc_esp:
+        await TalentoService.crear_postulacion(
+            db_session,
+            PostulacionTalentoIn(**_payload_valido(run="18.456.789-K", ofertaId=None)),
+            ip_origen="200.54.10.25",
+        )
+    assert exc_esp.value.status_code == 429
+
+    # 3. Otros RUNs distintos ayudados desde la MISMA IP compartida -> permitidos sin bloqueo
+    for otro_run in ("12.345.678-5", "13.456.789-9", "14.982.112-0"):
+        out_otro = await TalentoService.crear_postulacion(
+            db_session,
+            PostulacionTalentoIn(**_payload_valido(run=otro_run, ofertaId=ofertas[3].id)),
+            ip_origen="200.54.10.25",
+        )
+        assert out_otro.ofertaId == ofertas[3].id

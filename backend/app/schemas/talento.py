@@ -137,9 +137,20 @@ class PostulacionTalentoIn(BaseModel):
     cvFilename: Optional[str] = Field(default=None, max_length=255)
     cvContentType: Optional[str] = Field(default=None, max_length=120)
     cvDataBase64: Optional[str] = Field(default=None)
+    cvSha256Reutilizado: Optional[str] = Field(default=None, min_length=64, max_length=64)
 
     # Oferta laboral asociada (opcional)
     ofertaId: Optional[int] = Field(default=None)
+
+    @field_validator("cvSha256Reutilizado")
+    @classmethod
+    def _validate_sha256(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        limpio = v.strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", limpio):
+            raise ValueError("Hash SHA-256 de CV inválido.")
+        return limpio
 
     @field_validator("run")
     @classmethod
@@ -169,11 +180,54 @@ class PostulacionTalentoIn(BaseModel):
         if self.cvFilename:
             if not self.cvFilename.lower().endswith(ALLOWED_CV_EXTENSIONS):
                 raise ValueError("El currículum (CV) debe estar en formato PDF, DOC o DOCX.")
-            if not self.cvDataBase64:
+            if not self.cvDataBase64 and not self.cvSha256Reutilizado:
                 raise ValueError("Debe adjuntar el contenido del archivo CV seleccionado.")
-            if len(self.cvDataBase64) > MAX_CV_BASE64_LEN:
+            if self.cvDataBase64 and len(self.cvDataBase64) > MAX_CV_BASE64_LEN:
                 raise ValueError("El archivo CV excede el tamaño máximo permitido de 10 MB.")
         return self
+
+
+class CvCheckIn(BaseModel):
+    run: str = Field(..., min_length=7, max_length=16)
+    sha256: str = Field(..., min_length=64, max_length=64)
+
+    @field_validator("run")
+    @classmethod
+    def _validate_run(cls, v: str) -> str:
+        return normalizar_run(v)
+
+    @field_validator("sha256")
+    @classmethod
+    def _validate_sha(cls, v: str) -> str:
+        limpio = v.strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", limpio):
+            raise ValueError("Hash SHA-256 inválido.")
+        return limpio
+
+
+class CvCheckOut(BaseModel):
+    perfilExiste: bool = False
+    cvYaRegistrado: bool = False
+    cvFilename: Optional[str] = None
+    cvTamanoBytes: Optional[int] = None
+    mensaje: str = ""
+
+
+class HistorialPostulacionOut(BaseModel):
+    id: int
+    folio: str
+    fechaIngreso: datetime
+    ofertaId: Optional[int] = None
+    ofertaTitulo: Optional[str] = None
+    tipoEvento: str
+    estado: str
+    cvReutilizado: bool = False
+    cvFilename: Optional[str] = None
+    cvTamanoBytes: Optional[int] = None
+    tieneCv: bool = False
+    rentaEsperadaClp: int
+    jornadaDeseada: str
+    modalidadDeseada: str
 
 
 class PostulacionTalentoOut(BaseModel):
@@ -198,6 +252,12 @@ class PostulacionTalentoOut(BaseModel):
     tieneCv: bool = False
     ofertaId: Optional[int] = None
     ofertaTitulo: Optional[str] = None
+    perfilActualizado: bool = False
+    tipoEvento: str = "POSTULACION_OFERTA"
+    cvReutilizado: bool = False
+    totalPostulaciones: int = 1
+    documentosCvCount: int = 0
+    historial: List[HistorialPostulacionOut] = Field(default_factory=list)
     competencias: List[CompetenciaOut] = Field(default_factory=list)
     educaciones: List[Dict[str, Any]] = Field(default_factory=list)
     experiencias: List[Dict[str, Any]] = Field(default_factory=list)
