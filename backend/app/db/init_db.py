@@ -115,6 +115,24 @@ async def _sincronizar_usuario_semilla(
 
 
 async def init_db() -> None:
+    """Inicializa esquema, migraciones y semillas de forma segura entre múltiples workers Uvicorn."""
+    if engine.dialect.name == "postgresql":
+        # Candado consultivo nativo de PostgreSQL en modo AUTOCOMMIT para serializar init_db entre los 4 workers
+        lock_conn = await engine.connect()
+        lock_conn = await lock_conn.execution_options(isolation_level="AUTOCOMMIT")
+        try:
+            await lock_conn.execute(text("SELECT pg_advisory_lock(982451653);"))
+            await _ejecutar_init_db()
+        finally:
+            try:
+                await lock_conn.execute(text("SELECT pg_advisory_unlock(982451653);"))
+            finally:
+                await lock_conn.close()
+    else:
+        await _ejecutar_init_db()
+
+
+async def _ejecutar_init_db() -> None:
     async with engine.begin() as conn:
         # Migración no destructiva de columnas críticas de usuarios antes de cualquier consulta ORM
         await conn.execute(text("ALTER TABLE IF EXISTS usuarios ADD COLUMN IF NOT EXISTS meses_antiguedad INTEGER DEFAULT 12;"))
@@ -537,61 +555,68 @@ async def init_db() -> None:
             logger.info("Permisos iniciales de Administración sincronizados en permisos_rol_modulo")
 
         # 6. Backfill idempotente de perfiles existentes hacia documentos_cv_talento y postulaciones_talento_historial (3FN)
-        from app.models.talento import DocumentoCvTalento, PerfilTalentoVecino, PostulacionTalentoHistorial
-        from app.services.talento_service import calcular_sha256_bytes, _decodificar_cv_base64
+        try:
+            from app.models.talento import DocumentoCvTalento, PerfilTalentoVecino, PostulacionTalentoHistorial
+            from app.services.talento_service import calcular_sha256_bytes, _decodificar_cv_base64
 
-        perfiles_existentes = (await db.scalars(select(PerfilTalentoVecino))).all()
-        migrados_talento = 0
-        for p in perfiles_existentes:
-            ya_historial = await db.scalar(
-                select(PostulacionTalentoHistorial.id).where(PostulacionTalentoHistorial.folio == p.folio)
-            )
-            if ya_historial:
-                continue
-
-            doc_cv_id = None
-            if p.cv_filename and p.cv_data_base64:
-                raw_cv = _decodificar_cv_base64(p.cv_data_base64)
-                if raw_cv:
-                    sha = calcular_sha256_bytes(raw_cv)
-                    doc_existente = await db.scalar(
-                        select(DocumentoCvTalento).where(
-                            DocumentoCvTalento.perfil_id == p.id,
-                            DocumentoCvTalento.sha256_hash == sha,
-                        )
-                    )
-                    if not doc_existente:
-                        doc_existente = DocumentoCvTalento(
-                            perfil_id=p.id,
-                            sha256_hash=sha,
-                            filename=p.cv_filename,
-                            content_type=p.cv_content_type or "application/pdf",
-                            tamano_bytes=len(raw_cv),
-                            data_base64=p.cv_data_base64,
-                        )
-                        db.add(doc_existente)
-                        await db.flush()
-                    doc_cv_id = doc_existente.id
-
-            db.add(
-                PostulacionTalentoHistorial(
-                    folio=p.folio,
-                    perfil_id=p.id,
-                    oferta_id=p.oferta_id,
-                    oferta_titulo=p.oferta_titulo,
-                    documento_cv_id=doc_cv_id,
-                    tipo_evento="POSTULACION_OFERTA" if p.oferta_id else "POSTULACION_ESPONTANEA",
-                    estado=p.estado,
-                    cv_reutilizado=False,
-                    resumen_profesional=p.resumen_profesional,
-                    renta_esperada_clp=p.renta_esperada_clp,
-                    jornada_deseada=p.jornada_deseada,
-                    modalidad_deseada=p.modalidad_deseada,
-                    ip_origen="migracion-3fn",
-                    created_at=p.created_at,
+            perfiles_existentes = (await db.scalars(select(PerfilTalentoVecino))).all()
+            migrados_talento = 0
+            for p in perfiles_existentes:
+                ya_historial = await db.scalar(
+                    select(PostulacionTalentoHistorial.id).where(PostulacionTalentoHistorial.folio == p.folio)
                 )
-            )
-            migrados_talento += 1
-        if migrados_talento:
-            await db.commit()
-            logger.info("Migrados %s registros históricos de talento a 3FN (documentos_cv + historial)", migrados_talento)
+                if ya_historial:
+                    continue
+
+                doc_cv_id = None
+                if p.cv_filename and p.cv_data_base64:
+                    raw_cv = _decodificar_cv_base64(p.cv_data_base64)
+                    if raw_cv:
+                        sha = calcular_sha256_bytes(raw_cv)
+                        doc_existente = await db.scalar(
+                            select(DocumentoCvTalento).where(
+                                DocumentoCvTalento.perfil_id == p.id,
+                                DocumentoCvTalento.sha256_hash == sha,
+                            )
+                        )
+                        if not doc_existente:
+                            doc_existente = DocumentoCvTalento(
+                                perfil_id=p.id,
+                                sha256_hash=sha,
+                                filename=p.cv_filename,
+                                content_type=p.cv_content_type or "application/pdf",
+                                tamano_bytes=len(raw_cv),
+                                data_base64=p.cv_data_base64,
+                            )
+                            db.add(doc_existente)
+                            await db.flush()
+                        doc_cv_id = doc_existente.id
+
+                db.add(
+                    PostulacionTalentoHistorial(
+                        folio=p.folio,
+                        perfil_id=p.id,
+                        oferta_id=p.oferta_id,
+                        oferta_titulo=p.oferta_titulo,
+                        documento_cv_id=doc_cv_id,
+                        tipo_evento="POSTULACION_OFERTA" if p.oferta_id else "POSTULACION_ESPONTANEA",
+                        estado=p.estado,
+                        cv_reutilizado=False,
+                        resumen_profesional=p.resumen_profesional,
+                        renta_esperada_clp=p.renta_esperada_clp,
+                        jornada_deseada=p.jornada_deseada,
+                        modalidad_deseada=p.modalidad_deseada,
+                        ip_origen="migracion-3fn",
+                        created_at=p.created_at,
+                    )
+                )
+                migrados_talento += 1
+            if migrados_talento:
+                await db.commit()
+                logger.info(
+                    "Migrados %s registros históricos de talento a 3FN (documentos_cv + historial)",
+                    migrados_talento,
+                )
+        except Exception as exc:
+            await db.rollback()
+            logger.warning("Backfill histórico de talento omitido por concurrencia/error controlado: %s", exc)
