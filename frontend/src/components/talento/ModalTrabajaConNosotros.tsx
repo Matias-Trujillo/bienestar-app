@@ -18,7 +18,12 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { fetchFromApi } from '@/lib/api';
+import {
+  fetchFromApi,
+  formatBytesCompact,
+  subirArchivoConProgresoApi,
+  TransferProgress,
+} from '@/lib/api';
 import { formatRun, getErrorMessage, isValidRun } from '@/lib/utils';
 
 export interface CompetenciaItem {
@@ -77,10 +82,23 @@ interface PostulacionResult {
   run: string;
   email: string;
   cvFilename?: string | null;
+  cvTamanoBytes?: number | null;
   mensaje: string;
   notificaciones?: {
-    postulante?: { destinatario: string; enviadoSmtp: boolean; errorSmtp?: string | null };
-    institucion?: { destinatario: string; enviadoSmtp: boolean; errorSmtp?: string | null; cvAdjunto?: boolean };
+    postulante?: {
+      destinatario: string;
+      enviadoSmtp: boolean;
+      enSegundoPlano?: boolean;
+      errorSmtp?: string | null;
+    };
+    institucion?: {
+      destinatario: string;
+      enviadoSmtp: boolean;
+      enSegundoPlano?: boolean;
+      errorSmtp?: string | null;
+      cvAdjunto?: boolean;
+      cvEnPlataforma?: boolean;
+    };
   };
 }
 
@@ -134,9 +152,8 @@ export const TrabajaConNosotrosContent: React.FC<{
   const [comuna, setComuna] = useState('Peralillo');
   const [direccion, setDireccion] = useState('');
   const [resumenProfesional, setResumenProfesional] = useState('');
+  const [cvFile, setCvFile] = useState<File | null>(null);
   const [cvFilename, setCvFilename] = useState<string | null>(null);
-  const [cvContentType, setCvContentType] = useState<string | null>(null);
-  const [cvDataBase64, setCvDataBase64] = useState<string | null>(null);
   const [cvSizeBytes, setCvSizeBytes] = useState<number>(0);
   const [cvError, setCvError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -158,6 +175,7 @@ export const TrabajaConNosotrosContent: React.FC<{
   // Estados de envío y validación
   const [errorPaso, setErrorPaso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [progresoEnvio, setProgresoEnvio] = useState<TransferProgress | null>(null);
   const [resultado, setResultado] = useState<PostulacionResult | null>(null);
 
   useEffect(() => {
@@ -206,19 +224,18 @@ export const TrabajaConNosotrosContent: React.FC<{
       setCvError('Formato no permitido. Adjunte su currículum en PDF, DOC o DOCX.');
       return;
     }
+    if (file.size === 0) {
+      setCvError('El archivo seleccionado está vacío.');
+      return;
+    }
     if (file.size > MAX_CV_BYTES) {
       setCvError('El archivo supera el límite máximo de 10 MB.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setCvFilename(file.name);
-      setCvContentType(file.type || 'application/pdf');
-      setCvDataBase64(typeof reader.result === 'string' ? reader.result : null);
-      setCvSizeBytes(file.size);
-    };
-    reader.onerror = () => setCvError('No se pudo leer el archivo seleccionado.');
-    reader.readAsDataURL(file);
+    // Almacenar referencia binaria nativa sin inflar +33% en Base64 en el navegador
+    setCvFile(file);
+    setCvFilename(file.name);
+    setCvSizeBytes(file.size);
   };
 
   const validarPaso1 = (): string | null => {
@@ -234,7 +251,7 @@ export const TrabajaConNosotrosContent: React.FC<{
     if (resumenProfesional.trim().length < 20) {
       return 'Escriba un breve resumen profesional (al menos 20 caracteres).';
     }
-    if (!cvFilename || !cvDataBase64) {
+    if (!cvFilename || !cvFile) {
       return 'Adjunte su Currículum Vitae (CV) en formato PDF, DOC o DOCX para continuar.';
     }
     return null;
@@ -339,9 +356,10 @@ export const TrabajaConNosotrosContent: React.FC<{
     if (err3) return setErrorPaso(err3);
 
     setEnviando(true);
+    setProgresoEnvio({ loaded: 0, total: cvSizeBytes, percent: 0, fase: 'transfiriendo' });
     try {
       const rentaNum = Number(rentaStr.replace(/[^0-9]/g, ''));
-      const payload = {
+      const datos = {
         nombreCompleto: nombreCompleto.trim(),
         run: run.trim(),
         email: email.trim().toLowerCase(),
@@ -378,21 +396,26 @@ export const TrabajaConNosotrosContent: React.FC<{
         poseeDiscapacidadLey21015: poseeDiscapacidad,
         credencialRndSenadis: poseeDiscapacidad ? credencialRnd.trim() || null : null,
         aceptaTratamientoDatos: aceptaDatos,
-        cvFilename,
-        cvContentType,
-        cvDataBase64,
         ofertaId: ofertaSeleccionadaId,
       };
 
-      const res = await fetchFromApi<PostulacionResult>('/talento/postulaciones', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
+      const formData = new FormData();
+      formData.append('datos', JSON.stringify(datos));
+      if (cvFile) {
+        formData.append('cv', cvFile, cvFile.name);
+      }
+
+      const res = await subirArchivoConProgresoApi<PostulacionResult>(
+        '/talento/postulaciones/multipart',
+        formData,
+        (prog) => setProgresoEnvio(prog)
+      );
       setResultado(res);
     } catch (err: unknown) {
       setErrorPaso(getErrorMessage(err));
     } finally {
       setEnviando(false);
+      setProgresoEnvio(null);
     }
   };
 
@@ -406,9 +429,8 @@ export const TrabajaConNosotrosContent: React.FC<{
     setComuna('Peralillo');
     setDireccion('');
     setResumenProfesional('');
+    setCvFile(null);
     setCvFilename(null);
-    setCvContentType(null);
-    setCvDataBase64(null);
     setCvSizeBytes(0);
     setEducaciones([]);
     setExperiencias([]);
@@ -539,9 +561,11 @@ export const TrabajaConNosotrosContent: React.FC<{
                   {resultado.notificaciones?.postulante?.destinatario || resultado.email}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  {resultado.notificaciones?.postulante?.enviadoSmtp
-                    ? '✓ Comprobante despachado por correo electrónico.'
-                    : '✓ Comprobante registrado en buzón institucional.'}
+                  {resultado.notificaciones?.postulante?.enSegundoPlano
+                    ? '✓ Comprobante en envío automático a su bandeja de entrada.'
+                    : resultado.notificaciones?.postulante?.enviadoSmtp
+                      ? '✓ Comprobante despachado por correo electrónico.'
+                      : '✓ Comprobante registrado en buzón institucional.'}
                 </p>
               </div>
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
@@ -550,12 +574,14 @@ export const TrabajaConNosotrosContent: React.FC<{
                   <span>Correo a Gestión de Personas</span>
                 </div>
                 <p className="text-xs font-semibold text-emerald-800 break-all">
-                  {resultado.notificaciones?.institucion?.destinatario || 'bienestar@mperalillo.cl'}
+                  {resultado.notificaciones?.institucion?.destinatario || 'bperalillo@gmail.com'}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  {resultado.notificaciones?.institucion?.cvAdjunto
-                    ? `✓ Perfil enviado con CV adjunto (${resultado.cvFilename}).`
-                    : '✓ Antecedentes curriculares derivados al equipo.'}
+                  {resultado.notificaciones?.institucion?.cvEnPlataforma
+                    ? `✓ Notificación enviada y CV (${resultado.cvFilename}) respaldado en plataforma para descarga directa.`
+                    : resultado.notificaciones?.institucion?.cvAdjunto
+                      ? `✓ Perfil en envío con CV adjunto (${resultado.cvFilename}).`
+                      : '✓ Antecedentes curriculares derivados al equipo.'}
                 </p>
               </div>
             </div>
@@ -812,9 +838,8 @@ export const TrabajaConNosotrosContent: React.FC<{
                       <button
                         type="button"
                         onClick={() => {
+                          setCvFile(null);
                           setCvFilename(null);
-                          setCvDataBase64(null);
-                          setCvContentType(null);
                           setCvSizeBytes(0);
                           if (fileInputRef.current) fileInputRef.current.value = '';
                         }}
@@ -1329,6 +1354,32 @@ export const TrabajaConNosotrosContent: React.FC<{
         )}
       </div>
 
+      {/* Barra de progreso en vivo durante el envío binario */}
+      {enviando && progresoEnvio && (
+        <div className="px-5 sm:px-6 py-3 bg-sky-50 border-t border-sky-200 space-y-1.5 shrink-0">
+          <div className="flex items-center justify-between text-xs font-bold text-[#0c2b45]">
+            <span>
+              {progresoEnvio.fase === 'procesando'
+                ? 'Registrando postulación en el servidor...'
+                : `Subiendo Currículum Vitae (${progresoEnvio.percent ?? 0}%)`}
+            </span>
+            <span className="font-mono text-[11px] text-[#006799] tabular-nums">
+              {progresoEnvio.fase === 'procesando'
+                ? 'Casi listo'
+                : progresoEnvio.total > 0
+                  ? `${formatBytesCompact(progresoEnvio.loaded)} / ${formatBytesCompact(progresoEnvio.total)}`
+                  : formatBytesCompact(progresoEnvio.loaded)}
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-sky-200/80 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#006799] to-emerald-600 transition-all duration-200"
+              style={{ width: `${progresoEnvio.percent ?? 100}%` }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Pie de navegación */}
       {!resultado && (
         <div className="px-5 sm:px-6 py-3.5 bg-slate-50/90 border-t border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
@@ -1376,7 +1427,11 @@ export const TrabajaConNosotrosContent: React.FC<{
                 disabled={enviando}
                 className="px-5 py-2 text-xs font-bold text-white bg-gradient-to-r from-[#0c2b45] via-[#006799] to-[#166534] hover:opacity-95 rounded-xl shadow-sm transition disabled:opacity-60 cursor-pointer"
               >
-                {enviando ? 'Enviando postulación y correos...' : '✓ Enviar Postulación y CV'}
+                {enviando
+                  ? progresoEnvio?.fase === 'procesando'
+                    ? 'Guardando postulación...'
+                    : `Subiendo CV (${progresoEnvio?.percent ?? 0}%)...`
+                  : '✓ Enviar Postulación y CV'}
               </button>
             )}
           </div>

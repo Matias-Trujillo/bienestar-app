@@ -97,3 +97,134 @@ export async function subirArchivoApi<T>(endpoint: string, formData: FormData): 
 
   return response.json();
 }
+
+export interface TransferProgress {
+  loaded: number;
+  total: number;
+  percent: number | null;
+  fase: 'transfiriendo' | 'procesando';
+}
+
+export function formatBytesCompact(bytes?: number | null): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Sube un FormData reportando progreso porcentual real (XMLHttpRequest). */
+export function subirArchivoConProgresoApi<T>(
+  endpoint: string,
+  formData: FormData,
+  onProgress?: (progress: TransferProgress) => void
+): Promise<T> {
+  const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+
+    if (typeof window !== 'undefined') {
+      const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
+    xhr.upload.onprogress = (evt) => {
+      if (!onProgress) return;
+      if (evt.lengthComputable && evt.total > 0) {
+        const pct = Math.min(100, Math.round((evt.loaded / evt.total) * 100));
+        onProgress({
+          loaded: evt.loaded,
+          total: evt.total,
+          percent: pct,
+          fase: pct >= 100 ? 'procesando' : 'transfiriendo',
+        });
+      } else {
+        onProgress({ loaded: evt.loaded, total: 0, percent: null, fase: 'transfiriendo' });
+      }
+    };
+
+    xhr.upload.onload = () => {
+      if (onProgress) {
+        onProgress({ loaded: 0, total: 0, percent: 100, fase: 'procesando' });
+      }
+    };
+
+    xhr.onload = () => {
+      const body = xhr.responseText || '';
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(body) as T);
+        } catch {
+          reject(new Error('Respuesta inesperada del servidor al procesar la solicitud.'));
+        }
+      } else {
+        reject(new Error(extraerMensajeError(body, `Error en subida de archivo (${xhr.status})`)));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('No se pudo transferir el archivo al servidor (error de conexión de red).'));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+/** Descarga un archivo binario como Blob reportando progreso real en MB y porcentaje. */
+export function descargarArchivoConProgresoApi(
+  endpoint: string,
+  onProgress?: (progress: TransferProgress) => void,
+  tokenOverride?: string | null,
+  expectedTotalBytes?: number | null
+): Promise<{ blob: Blob; contentType: string }> {
+  const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.responseType = 'blob';
+
+    const token =
+      tokenOverride ??
+      (typeof window !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null);
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+    xhr.onprogress = (evt) => {
+      if (!onProgress) return;
+      const total = evt.lengthComputable && evt.total > 0 ? evt.total : expectedTotalBytes || 0;
+      const pct = total > 0 ? Math.min(99, Math.round((evt.loaded / total) * 100)) : null;
+      onProgress({
+        loaded: evt.loaded,
+        total,
+        percent: pct,
+        fase: 'transfiriendo',
+      });
+    };
+
+    xhr.onload = async () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const blob = xhr.response as Blob;
+        const contentType = xhr.getResponseHeader('Content-Type') || blob.type || 'application/pdf';
+        if (onProgress) {
+          onProgress({ loaded: blob.size, total: blob.size, percent: 100, fase: 'procesando' });
+        }
+        resolve({ blob, contentType });
+      } else {
+        let msg = `No se pudo descargar el archivo (${xhr.status}).`;
+        try {
+          const text = await (xhr.response as Blob).text();
+          msg = extraerMensajeError(text, msg);
+        } catch {
+          // conservar fallback
+        }
+        reject(new Error(msg));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Error de red al descargar el archivo. Intente nuevamente.'));
+    };
+
+    xhr.send();
+  });
+}

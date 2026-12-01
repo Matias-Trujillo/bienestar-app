@@ -5,10 +5,10 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import defer, selectinload
 
 from app.core.config import settings
 from app.models.audit import AuditLog
@@ -33,6 +33,7 @@ from app.schemas.talento import (
 )
 from app.services.afiliacion_service import sincronizar_smtp_desde_db
 from app.services.email_service import (
+    MAX_CV_SMTP_ATTACHMENT_BYTES,
     generar_correos_postulacion_talento,
     obtener_estado_smtp_runtime,
 )
@@ -95,11 +96,31 @@ def _decodificar_cv_base64(raw_data: Optional[str]) -> Optional[bytes]:
         return None
 
 
+def _estimar_bytes_desde_len_base64(b64_len: Optional[int]) -> Optional[int]:
+    if not b64_len or b64_len <= 0:
+        return None
+    # Descontar aprox. cabecera data:...;base64, (~30 bytes) si aplica
+    util = max(0, b64_len - 30)
+    return max(1, (util * 3) // 4)
+
+
+def _despachar_correos_talento_en_segundo_plano(kwargs: Dict[str, Any]) -> None:
+    """Ejecuta el envío de correos de postulación en hilo de fondo sin bloquear la respuesta HTTP."""
+    folio = kwargs.get("folio", "SIN-FOLIO")
+    try:
+        generar_correos_postulacion_talento(**kwargs)
+    except Exception as exc:
+        logger.warning("Fallo en despacho en segundo plano de correos para %s: %s", folio, exc)
+
+
 def _perfil_to_out(
     p: PerfilTalentoVecino,
     notificaciones: Optional[Dict[str, Any]] = None,
     mensaje: str = "",
+    tiene_cv: Optional[bool] = None,
+    cv_tamano_bytes: Optional[int] = None,
 ) -> PostulacionTalentoOut:
+    cv_presente = tiene_cv if tiene_cv is not None else bool(p.cv_filename)
     return PostulacionTalentoOut(
         id=p.id,
         folio=p.folio,
@@ -118,7 +139,8 @@ def _perfil_to_out(
         poseeDiscapacidadLey21015=bool(p.posee_discapacidad_ley_21015),
         credencialRndSenadis=p.credencial_rnd_senadis,
         cvFilename=p.cv_filename,
-        tieneCv=bool(p.cv_filename and p.cv_data_base64),
+        cvTamanoBytes=cv_tamano_bytes,
+        tieneCv=cv_presente,
         ofertaId=p.oferta_id,
         ofertaTitulo=p.oferta_titulo,
         competencias=[
@@ -220,6 +242,8 @@ class TalentoService:
         db: AsyncSession,
         payload: PostulacionTalentoIn,
         ip_origen: str = "127.0.0.1",
+        background_tasks: Optional[BackgroundTasks] = None,
+        cv_bytes_override: Optional[bytes] = None,
     ) -> PostulacionTalentoOut:
         anio = datetime.now(timezone.utc).year
         total_actual = await db.scalar(select(func.count(PerfilTalentoVecino.id))) or 0
@@ -348,7 +372,12 @@ class TalentoService:
 
         perfil_cargado = await TalentoService._cargar_perfil_completo(db, perfil_id)
 
-        cv_bytes = _decodificar_cv_base64(payload.cvDataBase64)
+        cv_bytes = (
+            cv_bytes_override
+            if cv_bytes_override is not None
+            else _decodificar_cv_base64(payload.cvDataBase64)
+        )
+        cv_size_bytes = len(cv_bytes) if cv_bytes else None
         competencias_txt = (
             ", ".join(c.nombre for c in competencias_objs) if competencias_objs else "Sin competencias seleccionadas"
         )
@@ -371,64 +400,92 @@ class TalentoService:
             else "No informados"
         )
 
-        try:
-            notificaciones = await asyncio.to_thread(
-                generar_correos_postulacion_talento,
-                folio=folio,
-                nombre_completo=perfil_cargado.nombre_completo,
-                run_formateado=formatear_run(perfil_cargado.run),
-                email_postulante=perfil_cargado.email,
-                email_institucion=email_institucion,
-                telefono=perfil_cargado.telefono,
-                direccion=perfil_cargado.direccion,
-                comuna=perfil_cargado.comuna,
-                resumen_profesional=perfil_cargado.resumen_profesional,
-                renta_esperada_clp=perfil_cargado.renta_esperada_clp,
-                jornada_label=JORNADA_LABELS.get(perfil_cargado.jornada_deseada, perfil_cargado.jornada_deseada),
-                modalidad_label=MODALIDAD_LABELS.get(perfil_cargado.modalidad_deseada, perfil_cargado.modalidad_deseada),
-                competencias_texto=competencias_txt,
-                educacion_resumen=edu_txt,
-                experiencia_resumen=exp_txt,
-                cursos_resumen=cur_txt,
-                cv_filename=perfil_cargado.cv_filename,
-                cv_bytes=cv_bytes,
-                cv_content_type=perfil_cargado.cv_content_type,
-                posee_discapacidad=perfil_cargado.posee_discapacidad_ley_21015,
-                credencial_rnd=perfil_cargado.credencial_rnd_senadis,
-                oferta_label=oferta_label,
-                enviar_smtp=True,
-            )
-        except Exception as exc:
-            logger.warning("Postulación %s guardada en BD, pero falló el despacho de correos: %s", folio, exc)
+        email_kwargs: Dict[str, Any] = {
+            "folio": folio,
+            "nombre_completo": perfil_cargado.nombre_completo,
+            "run_formateado": formatear_run(perfil_cargado.run),
+            "email_postulante": perfil_cargado.email,
+            "email_institucion": email_institucion,
+            "telefono": perfil_cargado.telefono,
+            "direccion": perfil_cargado.direccion,
+            "comuna": perfil_cargado.comuna,
+            "resumen_profesional": perfil_cargado.resumen_profesional,
+            "renta_esperada_clp": perfil_cargado.renta_esperada_clp,
+            "jornada_label": JORNADA_LABELS.get(perfil_cargado.jornada_deseada, perfil_cargado.jornada_deseada),
+            "modalidad_label": MODALIDAD_LABELS.get(perfil_cargado.modalidad_deseada, perfil_cargado.modalidad_deseada),
+            "competencias_texto": competencias_txt,
+            "educacion_resumen": edu_txt,
+            "experiencia_resumen": exp_txt,
+            "cursos_resumen": cur_txt,
+            "cv_filename": perfil_cargado.cv_filename,
+            "cv_bytes": cv_bytes,
+            "cv_content_type": perfil_cargado.cv_content_type,
+            "posee_discapacidad": perfil_cargado.posee_discapacidad_ley_21015,
+            "credencial_rnd": perfil_cargado.credencial_rnd_senadis,
+            "oferta_label": oferta_label,
+            "enviar_smtp": True,
+        }
+
+        if background_tasks is not None:
+            # Despacho asíncrono inmediato en segundo plano: la respuesta HTTP 201 no espera a SMTP
+            background_tasks.add_task(_despachar_correos_talento_en_segundo_plano, email_kwargs)
+            cv_en_plataforma = bool(cv_size_bytes and cv_size_bytes > MAX_CV_SMTP_ATTACHMENT_BYTES)
             notificaciones = {
                 "postulante": {
                     "destinatario": perfil_cargado.email,
-                    "enviadoSmtp": False,
-                    "errorSmtp": str(exc),
+                    "enviadoSmtp": True,
+                    "enSegundoPlano": True,
+                    "errorSmtp": None,
                 },
                 "institucion": {
                     "destinatario": email_institucion,
-                    "enviadoSmtp": False,
-                    "errorSmtp": str(exc),
-                    "cvAdjunto": bool(perfil_cargado.cv_filename and cv_bytes),
+                    "enviadoSmtp": True,
+                    "enSegundoPlano": True,
+                    "errorSmtp": None,
+                    "cvAdjunto": bool(perfil_cargado.cv_filename and cv_bytes and not cv_en_plataforma),
+                    "cvEnPlataforma": cv_en_plataforma,
                 },
             }
+        else:
+            try:
+                notificaciones = await asyncio.to_thread(
+                    generar_correos_postulacion_talento,
+                    **email_kwargs,
+                )
+            except Exception as exc:
+                logger.warning("Postulación %s guardada en BD, pero falló el despacho de correos: %s", folio, exc)
+                notificaciones = {
+                    "postulante": {
+                        "destinatario": perfil_cargado.email,
+                        "enviadoSmtp": False,
+                        "errorSmtp": str(exc),
+                    },
+                    "institucion": {
+                        "destinatario": email_institucion,
+                        "enviadoSmtp": False,
+                        "errorSmtp": str(exc),
+                        "cvAdjunto": bool(perfil_cargado.cv_filename and cv_bytes),
+                    },
+                }
 
         return _perfil_to_out(
             perfil_cargado,
             notificaciones=notificaciones,
             mensaje=(
-                f"¡Postulación {folio} enviada con éxito! Se ha enviado una copia de confirmación a "
-                f"{perfil_cargado.email} y su perfil con CV fue derivado a {email_institucion}."
+                f"¡Postulación {folio} registrada con éxito! Estamos enviando tu comprobante a "
+                f"{perfil_cargado.email} y notificando a Gestión de Personas ({email_institucion})."
             ),
+            tiene_cv=bool(perfil_cargado.cv_filename and (cv_bytes or payload.cvDataBase64)),
+            cv_tamano_bytes=cv_size_bytes,
         )
 
     @staticmethod
     async def _cargar_perfil_completo(db: AsyncSession, perfil_id: int) -> PerfilTalentoVecino:
-        """Recarga un PerfilTalentoVecino con todas sus relaciones 3FN mediante selectinload."""
+        """Recarga un PerfilTalentoVecino con todas sus relaciones 3FN sin traer el blob Base64 del CV."""
         perfil = await db.scalar(
             select(PerfilTalentoVecino)
             .options(
+                defer(PerfilTalentoVecino.cv_data_base64),
                 selectinload(PerfilTalentoVecino.educaciones),
                 selectinload(PerfilTalentoVecino.experiencias),
                 selectinload(PerfilTalentoVecino.cursos),
@@ -450,8 +507,12 @@ class TalentoService:
         oferta_id: Optional[int] = None,
     ) -> List[PostulacionTalentoOut]:
         stmt = (
-            select(PerfilTalentoVecino)
+            select(
+                PerfilTalentoVecino,
+                func.length(PerfilTalentoVecino.cv_data_base64).label("cv_b64_len"),
+            )
             .options(
+                defer(PerfilTalentoVecino.cv_data_base64),
                 selectinload(PerfilTalentoVecino.educaciones),
                 selectinload(PerfilTalentoVecino.experiencias),
                 selectinload(PerfilTalentoVecino.cursos),
@@ -468,12 +529,12 @@ class TalentoService:
         if oferta_id is not None:
             stmt = stmt.where(PerfilTalentoVecino.oferta_id == oferta_id)
 
-        rows = (await db.scalars(stmt)).all()
+        result_rows = (await db.execute(stmt)).all()
         if q and q.strip():
             needle = q.strip().lower()
-            rows = [
-                p
-                for p in rows
+            result_rows = [
+                (p, b64_len)
+                for p, b64_len in result_rows
                 if needle in (p.nombre_completo or "").lower()
                 or needle in (p.run or "").lower()
                 or needle in (p.email or "").lower()
@@ -481,19 +542,33 @@ class TalentoService:
                 or needle in (p.resumen_profesional or "").lower()
                 or any(needle in c.nombre.lower() for c in (p.competencias or []))
             ]
-        return [_perfil_to_out(p) for p in rows]
+        return [
+            _perfil_to_out(
+                p,
+                tiene_cv=bool(p.cv_filename and b64_len),
+                cv_tamano_bytes=_estimar_bytes_desde_len_base64(b64_len),
+            )
+            for p, b64_len in result_rows
+        ]
 
     @staticmethod
     async def obtener_cv_descarga(db: AsyncSession, folio: str) -> Tuple[str, str, bytes]:
-        perfil = await db.scalar(
-            select(PerfilTalentoVecino).where(PerfilTalentoVecino.folio == folio)
-        )
-        if not perfil or not perfil.cv_data_base64 or not perfil.cv_filename:
+        """Proyección SQL directa de 3 columnas (evita cargar el ORM completo y sus 4 relaciones)."""
+        row = (
+            await db.execute(
+                select(
+                    PerfilTalentoVecino.cv_filename,
+                    PerfilTalentoVecino.cv_content_type,
+                    PerfilTalentoVecino.cv_data_base64,
+                ).where(PerfilTalentoVecino.folio == folio)
+            )
+        ).first()
+        if not row or not row.cv_data_base64 or not row.cv_filename:
             raise HTTPException(status_code=404, detail="Currículum (CV) no encontrado para el folio indicado.")
-        raw = _decodificar_cv_base64(perfil.cv_data_base64)
+        raw = _decodificar_cv_base64(row.cv_data_base64)
         if not raw:
             raise HTTPException(status_code=404, detail="No se pudo decodificar el archivo CV almacenado.")
-        return perfil.cv_filename, (perfil.cv_content_type or "application/pdf"), raw
+        return row.cv_filename, (row.cv_content_type or "application/pdf"), raw
 
     @staticmethod
     async def _oferta_to_out(db: AsyncSession, o: OfertaLaboral) -> OfertaLaboralOut:

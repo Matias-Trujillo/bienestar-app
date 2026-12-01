@@ -194,6 +194,7 @@ class PostulacionTalentoOut(BaseModel):
     poseeDiscapacidadLey21015: bool
     credencialRndSenadis: Optional[str] = None
     cvFilename: Optional[str] = None
+    cvTamanoBytes: Optional[int] = None
     tieneCv: bool = False
     ofertaId: Optional[int] = None
     ofertaTitulo: Optional[str] = None

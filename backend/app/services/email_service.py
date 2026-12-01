@@ -39,6 +39,10 @@ from app.services.email_transport import (
 
 _BONOS_ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "bonos"
 
+# Umbral máximo para adjuntar CV por SMTP sin riesgo de corte de socket en Gmail/proveedores (5 MB).
+# Archivos superiores quedan respaldados íntegramente en BD para descarga directa desde Ofertas Laborales.
+MAX_CV_SMTP_ATTACHMENT_BYTES = 5 * 1024 * 1024
+
 _MAPA_IMAGEN_BONO: Dict[str, str] = {
     "nacimiento": "nacimiento.jpg",
     "invierno": "invierno.jpg",
@@ -578,7 +582,17 @@ def generar_correos_postulacion_talento(
     }
     store.registrar(payload_post)
 
-    # 2. Correo interno para la contraparte institucional (adjuntando el CV real si fue cargado)
+    # 2. Correo interno para la contraparte institucional (adjuntando CV <= 5 MB o enlace/referencia en plataforma si supera 5 MB)
+    cv_size_bytes = len(cv_bytes) if cv_bytes else 0
+    cv_size_mb = (cv_size_bytes / (1024 * 1024)) if cv_size_bytes else None
+    excede_umbral_smtp = bool(cv_filename and cv_bytes and cv_size_bytes > MAX_CV_SMTP_ATTACHMENT_BYTES)
+
+    adjuntos = (
+        [(cv_filename, cv_bytes, cv_content_type or "application/octet-stream")]
+        if (cv_filename and cv_bytes and not excede_umbral_smtp)
+        else None
+    )
+
     asunto_inst, txt_inst, html_inst = construir_plantilla_postulacion_talento_institucion(
         folio=folio,
         nombre_completo=nombre_completo,
@@ -600,11 +614,8 @@ def generar_correos_postulacion_talento(
         credencial_rnd=credencial_rnd,
         fecha_emision=fecha_emision,
         oferta_label=oferta_label,
-    )
-    adjuntos = (
-        [(cv_filename, cv_bytes, cv_content_type or "application/octet-stream")]
-        if (cv_filename and cv_bytes)
-        else None
+        cv_en_plataforma_por_peso=excede_umbral_smtp,
+        cv_size_mb=cv_size_mb,
     )
     ok_inst, err_inst = _despachar_correo(
         email_institucion.strip(),
@@ -615,6 +626,57 @@ def generar_correos_postulacion_talento(
         transport,
         adjuntos=adjuntos,
     )
+
+    # Reintento de resiliencia: si falló SMTP llevando adjunto, reenviar inmediatamente sin adjunto
+    # para garantizar que el equipo institucional SIEMPRE reciba el aviso de nueva postulación.
+    cv_adjunto_efectivo = bool(adjuntos)
+    cv_en_plataforma = excede_umbral_smtp
+    if (
+        enviar_smtp
+        and not ok_inst
+        and adjuntos
+        and err_inst
+        and "no configurado" not in err_inst.lower()
+    ):
+        asunto_fb, txt_fb, html_fb = construir_plantilla_postulacion_talento_institucion(
+            folio=folio,
+            nombre_completo=nombre_completo,
+            run_formateado=run_formateado,
+            email=email_postulante,
+            telefono=telefono,
+            direccion=direccion,
+            comuna=comuna,
+            resumen_profesional=resumen_profesional,
+            renta_fmt=renta_fmt,
+            jornada_label=jornada_label,
+            modalidad_label=modalidad_label,
+            competencias_texto=competencias_texto,
+            educacion_resumen=educacion_resumen,
+            experiencia_resumen=experiencia_resumen,
+            cursos_resumen=cursos_resumen,
+            cv_filename=cv_filename,
+            posee_discapacidad=posee_discapacidad,
+            credencial_rnd=credencial_rnd,
+            fecha_emision=fecha_emision,
+            oferta_label=oferta_label,
+            cv_en_plataforma_por_peso=True,
+            cv_size_mb=cv_size_mb,
+        )
+        ok_fb, err_fb = _despachar_correo(
+            email_institucion.strip(),
+            asunto_fb,
+            txt_fb,
+            html_fb,
+            enviar_smtp,
+            transport,
+            adjuntos=None,
+        )
+        if ok_fb:
+            ok_inst, err_inst = True, None
+            asunto_inst, txt_inst, html_inst = asunto_fb, txt_fb, html_fb
+            cv_adjunto_efectivo = False
+            cv_en_plataforma = True
+
     payload_inst = {
         "tipo": "postulacion_talento_institucion",
         "destinatario": email_institucion.strip(),
@@ -646,7 +708,8 @@ def generar_correos_postulacion_talento(
             "enviadoSmtp": ok_inst,
             "errorSmtp": err_inst,
             "asunto": asunto_inst,
-            "cvAdjunto": bool(adjuntos),
+            "cvAdjunto": cv_adjunto_efectivo,
+            "cvEnPlataforma": cv_en_plataforma,
         },
     }
 

@@ -1,5 +1,6 @@
 """Pruebas de validación y servicio del Módulo Vecino y Nuevo Talento (Trabaja con Nosotros — Ley 21.015)."""
 import base64
+import json
 import httpx
 import pytest
 from pydantic import ValidationError
@@ -8,6 +9,10 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.schemas.talento import OfertaLaboralIn, PostulacionTalentoIn
+from app.services.email_service import (
+    MAX_CV_SMTP_ATTACHMENT_BYTES,
+    generar_correos_postulacion_talento,
+)
 from app.services.talento_service import TalentoService
 from main import app
 
@@ -257,3 +262,168 @@ async def test_postulacion_resiliente_si_falla_despacho_smtp(db_session, usuario
     postulaciones = await TalentoService.listar_postulaciones(db_session, oferta_id=oferta.id)
     assert len(postulaciones) == 1
     assert postulaciones[0].folio == out.folio
+
+
+@pytest.mark.asyncio
+async def test_http_postulacion_multipart_binaria_y_descarga_con_content_length(
+    db_session, usuario_admin, monkeypatch
+):
+    """Subida binaria multipart responde 201 rápido, expone cvTamanoBytes en listado y Content-Length al descargar."""
+    oferta = await TalentoService.crear_oferta(
+        db_session,
+        OfertaLaboralIn(
+            titulo="Encargado de Tesorería",
+            unidad="DAF",
+            descripcion="Apoyo operativo en conciliación bancaria, pagos y control presupuestario municipal.",
+            jornada="completa",
+            modalidad="presencial",
+            vacantes=1,
+        ),
+        usuario_admin,
+    )
+    competencias = await TalentoService.listar_competencias(db_session)
+
+    llamadas_bg = []
+    monkeypatch.setattr(
+        "app.services.talento_service._despachar_correos_talento_en_segundo_plano",
+        lambda kwargs: llamadas_bg.append(kwargs),
+    )
+
+    async def _override_db():
+        yield db_session
+
+    async def _override_admin():
+        return usuario_admin
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_current_user] = _override_admin
+    try:
+        cv_binario = b"%PDF-1.4\n" + (b"0123456789ABCDEF" * 1024)  # ~16 KB binarios
+        datos = _payload_valido(
+            ofertaId=oferta.id,
+            educaciones=[],
+            experiencias=[],
+            cursos=[],
+            competenciaIds=[competencias[0].id],
+        )
+        datos.pop("cvFilename", None)
+        datos.pop("cvContentType", None)
+        datos.pop("cvDataBase64", None)
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/talento/postulaciones/multipart",
+                data={"datos": json.dumps(datos)},
+                files={"cv": ("CV_Binario_Peralillo.pdf", cv_binario, "application/pdf")},
+            )
+            assert resp.status_code == 201, resp.text
+            creada = resp.json()
+            assert creada["tieneCv"] is True
+            assert creada["cvTamanoBytes"] == len(cv_binario)
+            assert creada["notificaciones"]["postulante"]["enSegundoPlano"] is True
+            assert creada["notificaciones"]["institucion"]["enSegundoPlano"] is True
+            assert len(llamadas_bg) == 1
+            assert llamadas_bg[0]["folio"] == creada["folio"]
+
+            # Listado entrega cvTamanoBytes sin cargar el blob Base64
+            list_resp = await client.get(f"/api/v1/talento/postulaciones?oferta_id={oferta.id}")
+            assert list_resp.status_code == 200
+            items = list_resp.json()
+            assert len(items) == 1
+            assert items[0]["cvTamanoBytes"] and items[0]["cvTamanoBytes"] > 0
+
+            # Descarga retorna Content-Length exacto para la barra de progreso en frontend
+            dl_resp = await client.get(f"/api/v1/talento/postulaciones/{creada['folio']}/cv")
+            assert dl_resp.status_code == 200
+            assert dl_resp.headers.get("content-length") == str(len(cv_binario))
+            assert dl_resp.content == cv_binario
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_umbral_smtp_5mb_y_fallback_sin_adjunto_garantizan_correo_institucional():
+    """CV > 5 MB omite adjunto pesado y CV <= 5 MB reintenta sin adjunto si SMTP corta la conexión."""
+
+    class _FakeTransport:
+        def __init__(self, fallar_con_adjunto: bool = False):
+            self.fallar_con_adjunto = fallar_con_adjunto
+            self.envios = []
+
+        def obtener_estado(self):
+            return {"configurado": True, "user": "bperalillo@gmail.com"}
+
+        def actualizar_configuracion(self, **_kwargs):
+            return self.obtener_estado()
+
+        def enviar_html(self, destinatario, asunto, cuerpo_texto, cuerpo_html, adjuntos=None, imagenes_inline=None):
+            self.envios.append((destinatario, bool(adjuntos)))
+            if self.fallar_con_adjunto and adjuntos:
+                return False, "Server not connected"
+            return True, None
+
+    # Caso 1: CV pesado (> 5 MB) -> no adjunta por SMTP, llega liviano con aviso de plataforma
+    tr_pesado = _FakeTransport()
+    cv_pesado = b"%PDF-1.4\n" + (b"X" * (MAX_CV_SMTP_ATTACHMENT_BYTES + 256))
+    res_pesado = generar_correos_postulacion_talento(
+        folio="TAL-2026-90001",
+        nombre_completo="Postulante Prueba",
+        run_formateado="18.456.789-K",
+        email_postulante="postulante@gmail.com",
+        email_institucion="bperalillo@gmail.com",
+        telefono="+56 9 1234 5678",
+        direccion="Calle 1",
+        comuna="Peralillo",
+        resumen_profesional="Resumen profesional de prueba.",
+        renta_esperada_clp=800000,
+        jornada_label="Jornada Completa",
+        modalidad_label="Presencial",
+        competencias_texto="Gestión Administrativa",
+        educacion_resumen="No informada",
+        experiencia_resumen="No informada",
+        cursos_resumen="No informados",
+        cv_filename="CV_Pesado.pdf",
+        cv_bytes=cv_pesado,
+        cv_content_type="application/pdf",
+        enviar_smtp=True,
+        transport=tr_pesado,
+    )
+    assert res_pesado["postulante"]["enviadoSmtp"] is True
+    assert res_pesado["institucion"]["enviadoSmtp"] is True
+    assert res_pesado["institucion"]["cvAdjunto"] is False
+    assert res_pesado["institucion"]["cvEnPlataforma"] is True
+    assert tr_pesado.envios == [("postulante@gmail.com", False), ("bperalillo@gmail.com", False)]
+
+    # Caso 2: CV liviano (<= 5 MB) donde SMTP falla al adjuntar -> fallback automático sin adjunto logra entrega
+    tr_fallback = _FakeTransport(fallar_con_adjunto=True)
+    res_fb = generar_correos_postulacion_talento(
+        folio="TAL-2026-90002",
+        nombre_completo="Postulante Fallback",
+        run_formateado="18.456.789-K",
+        email_postulante="postulante@gmail.com",
+        email_institucion="bperalillo@gmail.com",
+        telefono="+56 9 1234 5678",
+        direccion="Calle 1",
+        comuna="Peralillo",
+        resumen_profesional="Resumen profesional de prueba.",
+        renta_esperada_clp=800000,
+        jornada_label="Jornada Completa",
+        modalidad_label="Presencial",
+        competencias_texto="Gestión Administrativa",
+        educacion_resumen="No informada",
+        experiencia_resumen="No informada",
+        cursos_resumen="No informados",
+        cv_filename="CV_Normal.pdf",
+        cv_bytes=b"%PDF-1.4\ncontenido normal",
+        cv_content_type="application/pdf",
+        enviar_smtp=True,
+        transport=tr_fallback,
+    )
+    assert res_fb["institucion"]["enviadoSmtp"] is True
+    assert res_fb["institucion"]["cvAdjunto"] is False
+    assert res_fb["institucion"]["cvEnPlataforma"] is True
+    assert tr_fallback.envios == [
+        ("postulante@gmail.com", False),
+        ("bperalillo@gmail.com", True),
+        ("bperalillo@gmail.com", False),
+    ]

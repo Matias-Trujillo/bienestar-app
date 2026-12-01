@@ -1,16 +1,20 @@
 """Endpoints REST del Módulo Vecino y Nuevo Talento — Trabaja con Nosotros (Ley N° 21.015)."""
+import base64
+import json
 import re
 import unicodedata
 from typing import List, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_roles
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.schemas.talento import (
+    ALLOWED_CV_EXTENSIONS,
     CompetenciaOut,
     OfertaEstadoIn,
     OfertaLaboralIn,
@@ -19,6 +23,8 @@ from app.schemas.talento import (
     PostulacionTalentoOut,
 )
 from app.services.talento_service import TalentoService
+
+MAX_CV_BINARY_BYTES = 10 * 1024 * 1024  # 10 MB binarios exactos
 
 router = APIRouter()
 
@@ -52,14 +58,76 @@ async def listar_competencias(db: AsyncSession = Depends(get_db)):
     "/postulaciones",
     response_model=PostulacionTalentoOut,
     status_code=status.HTTP_201_CREATED,
-    summary="Enviar postulación laboral (Trabaja con Nosotros) con CV y notificación a ambas partes",
+    summary="Enviar postulación laboral (Trabaja con Nosotros) con CV y notificación en segundo plano",
 )
 async def crear_postulacion(
     payload: PostulacionTalentoIn,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
-    return await TalentoService.crear_postulacion(db, payload, ip_origen=_extraer_ip(request))
+    return await TalentoService.crear_postulacion(
+        db,
+        payload,
+        ip_origen=_extraer_ip(request),
+        background_tasks=background_tasks,
+    )
+
+
+@router.post(
+    "/postulaciones/multipart",
+    response_model=PostulacionTalentoOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Enviar postulación laboral con subida binaria multipart/form-data (33% menos tráfico)",
+)
+async def crear_postulacion_multipart(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    datos: str = Form(..., description="JSON con los antecedentes del postulante"),
+    cv: Optional[UploadFile] = File(default=None, description="Archivo CV binario (PDF, DOC o DOCX, máx. 10 MB)"),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        datos_dict = json.loads(datos)
+        if not isinstance(datos_dict, dict):
+            raise ValueError("Formato JSON inválido.")
+    except Exception:
+        raise HTTPException(status_code=422, detail="El bloque de datos de la postulación no es un JSON válido.")
+
+    cv_bytes: Optional[bytes] = None
+    if cv is not None and cv.filename:
+        filename = cv.filename.strip()
+        if not filename.lower().endswith(ALLOWED_CV_EXTENSIONS):
+            raise HTTPException(
+                status_code=422,
+                detail="El currículum (CV) debe estar en formato PDF, DOC o DOCX.",
+            )
+        cv_bytes = await cv.read()
+        if not cv_bytes:
+            raise HTTPException(status_code=422, detail="El archivo CV seleccionado está vacío.")
+        if len(cv_bytes) > MAX_CV_BINARY_BYTES:
+            raise HTTPException(
+                status_code=422,
+                detail="El archivo CV excede el tamaño máximo permitido de 10 MB.",
+            )
+        content_type = (cv.content_type or "application/pdf").strip()
+        datos_dict["cvFilename"] = filename
+        datos_dict["cvContentType"] = content_type
+        datos_dict["cvDataBase64"] = base64.b64encode(cv_bytes).decode("ascii")
+
+    try:
+        payload = PostulacionTalentoIn(**datos_dict)
+    except ValidationError as exc:
+        primer_error = exc.errors()[0].get("msg", "Datos de postulación inválidos.") if exc.errors() else "Datos inválidos."
+        raise HTTPException(status_code=422, detail=primer_error.replace("Value error, ", ""))
+
+    return await TalentoService.crear_postulacion(
+        db,
+        payload,
+        ip_origen=_extraer_ip(request),
+        background_tasks=background_tasks,
+        cv_bytes_override=cv_bytes,
+    )
 
 
 @router.get(
@@ -117,7 +185,12 @@ async def descargar_cv(
     return Response(
         content=data,
         media_type=content_type,
-        headers={"Content-Disposition": _construir_content_disposition(filename)},
+        headers={
+            "Content-Disposition": _construir_content_disposition(filename),
+            "Content-Length": str(len(data)),
+            "Cache-Control": "private, max-age=300",
+            "Access-Control-Expose-Headers": "Content-Disposition, Content-Length",
+        },
     )
 
 

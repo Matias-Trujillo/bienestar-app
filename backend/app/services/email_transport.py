@@ -6,6 +6,7 @@ en caliente. Aplica el Principio Abierto/Cerrado (OCP) mediante el mapa extensib
 """
 import logging
 import smtplib
+from email import policy as email_policy
 from email.header import Header
 from email.mime.application import MIMEApplication
 from email.mime.image import MIMEImage
@@ -165,14 +166,15 @@ class SmtpEmailTransport:
                     part.add_header("Content-Disposition", "attachment", filename=filename)
                     msg_root.attach(part)
 
-            raw_msg = msg_root.as_string().replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
+            raw_msg = msg_root.as_bytes(policy=email_policy.SMTP)
+            smtp_timeout = 60 if adjuntos else 15
 
             if port == 465:
-                with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+                with smtplib.SMTP_SSL(host, port, timeout=smtp_timeout) as server:
                     server.login(user, password)
                     server.sendmail(remitente_email, [destinatario.strip()], raw_msg)
             else:
-                with smtplib.SMTP(host, port, timeout=15) as server:
+                with smtplib.SMTP(host, port, timeout=smtp_timeout) as server:
                     server.ehlo()
                     server.starttls()
                     server.ehlo()

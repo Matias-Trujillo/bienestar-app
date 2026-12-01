@@ -1,19 +1,25 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Briefcase,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Download,
+  ExternalLink,
   HeartHandshake,
+  Loader2,
   Plus,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
-import { API_BASE_URL, fetchFromApi } from '@/lib/api';
+import {
+  descargarArchivoConProgresoApi,
+  fetchFromApi,
+  formatBytesCompact,
+} from '@/lib/api';
 import { formatCurrency, getErrorMessage } from '@/lib/utils';
 import { OfertaLaboralItem } from '@/components/talento/ModalTrabajaConNosotros';
 
@@ -35,6 +41,7 @@ interface PostulacionAdminItem {
   poseeDiscapacidadLey21015: boolean;
   credencialRndSenadis?: string | null;
   cvFilename?: string | null;
+  cvTamanoBytes?: number | null;
   tieneCv: boolean;
   ofertaId?: number | null;
   ofertaTitulo?: string | null;
@@ -85,6 +92,15 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
   const [mostrarForm, setMostrarForm] = useState(false);
   const [filtroOfertaId, setFiltroOfertaId] = useState<string>('todas');
   const [expandidoFolio, setExpandidoFolio] = useState<string | null>(null);
+  const [descargaEstado, setDescargaEstado] = useState<{
+    folio: string;
+    accion: 'descargar' | 'ver';
+    loaded: number;
+    total: number;
+    percent: number | null;
+  } | null>(null);
+  const [descargaListaFolio, setDescargaListaFolio] = useState<string | null>(null);
+  const cvBlobCacheRef = useRef<Map<string, Blob>>(new Map());
 
   // Formulario nueva oferta
   const [titulo, setTitulo] = useState('');
@@ -209,24 +225,68 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
     }
   };
 
-  const handleDescargarCv = async (folio: string, filename: string) => {
-    if (!token) return;
-    try {
-      const resp = await fetch(`${API_BASE_URL}/talento/postulaciones/${encodeURIComponent(folio)}/cv`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!resp.ok) throw new Error('No se pudo descargar el archivo CV.');
-      const blob = await resp.blob();
+  const handleObtenerCv = async (
+    p: PostulacionAdminItem,
+    accion: 'descargar' | 'ver'
+  ) => {
+    if (!token || descargaEstado) return;
+    const filename = p.cvFilename || `${p.folio}.pdf`;
+
+    const ejecutarAccionBlob = (blob: Blob) => {
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      if (accion === 'ver') {
+        window.open(url, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } else {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5_000);
+      }
+      setDescargaListaFolio(p.folio);
+      setTimeout(() => {
+        setDescargaListaFolio((actual) => (actual === p.folio ? null : actual));
+      }, 4500);
+    };
+
+    // Caché instantánea de sesión: segunda descarga o vista previa en 0.01s sin volver a pedir los MB al servidor
+    const cached = cvBlobCacheRef.current.get(p.folio);
+    if (cached) {
+      ejecutarAccionBlob(cached);
+      return;
+    }
+
+    setDescargaEstado({
+      folio: p.folio,
+      accion,
+      loaded: 0,
+      total: p.cvTamanoBytes || 0,
+      percent: 0,
+    });
+    try {
+      const { blob } = await descargarArchivoConProgresoApi(
+        `/talento/postulaciones/${encodeURIComponent(p.folio)}/cv`,
+        (prog) => {
+          setDescargaEstado({
+            folio: p.folio,
+            accion,
+            loaded: prog.loaded,
+            total: prog.total || p.cvTamanoBytes || 0,
+            percent: prog.percent,
+          });
+        },
+        token,
+        p.cvTamanoBytes
+      );
+      cvBlobCacheRef.current.set(p.folio, blob);
+      ejecutarAccionBlob(blob);
     } catch (err: unknown) {
-      alert(getErrorMessage(err));
+      setErrorCarga(`Error al obtener el CV (${p.folio}): ${getErrorMessage(err)}`);
+    } finally {
+      setDescargaEstado(null);
     }
   };
 
@@ -609,7 +669,7 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
                         <button
                           type="button"
                           onClick={() => setExpandidoFolio(abierto ? null : p.folio)}
@@ -618,18 +678,102 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
                           <span>{abierto ? 'Ocultar' : 'Ver detalle'}</span>
                           {abierto ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                         </button>
-                        {p.tieneCv && p.cvFilename && (
-                          <button
-                            type="button"
-                            onClick={() => handleDescargarCv(p.folio, p.cvFilename || `${p.folio}.pdf`)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-[#006799] bg-sky-50 hover:bg-sky-100 border border-sky-200 transition cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Descargar CV</span>
-                          </button>
-                        )}
+                        {p.tieneCv && p.cvFilename && (() => {
+                          const enDescarga = descargaEstado?.folio === p.folio;
+                          const otraDescargaActiva = descargaEstado !== null && !enDescarga;
+                          const esPdf = p.cvFilename.toLowerCase().endsWith('.pdf');
+                          const tamLabel = formatBytesCompact(p.cvTamanoBytes);
+                          const yaEnCache = cvBlobCacheRef.current.has(p.folio);
+                          return (
+                            <>
+                              {esPdf && (
+                                <button
+                                  type="button"
+                                  disabled={enDescarga || otraDescargaActiva}
+                                  onClick={() => handleObtenerCv(p, 'ver')}
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                  title="Abrir PDF en una nueva pestaña"
+                                >
+                                  {enDescarga && descargaEstado?.accion === 'ver' ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#006799]" />
+                                  ) : (
+                                    <ExternalLink className="w-3.5 h-3.5 text-[#006799]" />
+                                  )}
+                                  <span>Ver PDF</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={enDescarga || otraDescargaActiva}
+                                onClick={() => handleObtenerCv(p, 'descargar')}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-[#006799] bg-sky-50 hover:bg-sky-100 border border-sky-200 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                              >
+                                {enDescarga && descargaEstado?.accion === 'descargar' ? (
+                                  <>
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <span>
+                                      {descargaEstado.percent !== null
+                                        ? `Descargando ${descargaEstado.percent}%...`
+                                        : 'Descargando...'}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>
+                                      {yaEnCache
+                                        ? 'Descargar CV (Listo)'
+                                        : tamLabel
+                                          ? `Descargar CV (${tamLabel})`
+                                          : 'Descargar CV'}
+                                    </span>
+                                  </>
+                                )}
+                              </button>
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
+
+                    {/* Barra de progreso en vivo de descarga / confirmación */}
+                    {descargaEstado?.folio === p.folio && (
+                      <div className="p-3 rounded-xl bg-sky-50/90 border border-sky-200 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-[#0c2b45]">
+                          <span>
+                            {descargaEstado.loaded === 0
+                              ? 'Preparando archivo CV desde el servidor...'
+                              : descargaEstado.accion === 'ver'
+                                ? `Cargando vista previa del CV (${descargaEstado.percent ?? 0}%)`
+                                : `Descargando CV (${descargaEstado.percent ?? 0}%)`}
+                          </span>
+                          <span className="font-mono text-[#006799] tabular-nums">
+                            {descargaEstado.total > 0
+                              ? `${formatBytesCompact(descargaEstado.loaded)} / ${formatBytesCompact(descargaEstado.total)}`
+                              : formatBytesCompact(descargaEstado.loaded)}
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-sky-200/80 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full bg-gradient-to-r from-[#006799] to-emerald-600 transition-all duration-150 ${
+                              descargaEstado.loaded === 0 ? 'animate-pulse w-1/4' : ''
+                            }`}
+                            style={
+                              descargaEstado.loaded > 0
+                                ? { width: `${descargaEstado.percent ?? 50}%` }
+                                : undefined
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {descargaListaFolio === p.folio && descargaEstado?.folio !== p.folio && (
+                      <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>CV listo y descargado ({p.cvFilename}). Las próximas descargas en esta sesión serán instantáneas.</span>
+                      </div>
+                    )}
 
                     {abierto && (
                       <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5 text-xs">

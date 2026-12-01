@@ -1013,15 +1013,32 @@ def construir_plantilla_postulacion_talento_institucion(
     credencial_rnd: Optional[str],
     fecha_emision: str,
     oferta_label: Optional[str] = None,
+    cv_en_plataforma_por_peso: bool = False,
+    cv_size_mb: Optional[float] = None,
 ) -> Tuple[str, str, str]:
     """Construye la notificación interna enviada al equipo municipal/institucional con todo el perfil y CV adjunto."""
     oferta_txt = oferta_label or "Postulación espontánea (Base de Talentos)"
     asunto = f"[Nuevo Talento] Postulación {folio} — {nombre_completo}"
-    cv_lbl = f"{cv_filename} (adjunto en este correo)" if cv_filename else "No adjuntó archivo CV"
+    if cv_filename and cv_en_plataforma_por_peso:
+        tam_txt = f" ({cv_size_mb:.1f} MB)" if cv_size_mb else ""
+        cv_lbl = (
+            f"{cv_filename}{tam_txt} — Respaldado en plataforma para descarga directa "
+            f"(Ofertas Laborales → Postulaciones, Folio {folio})"
+        )
+    elif cv_filename:
+        cv_lbl = f"{cv_filename} (adjunto en este correo)"
+    else:
+        cv_lbl = "No adjuntó archivo CV"
     ley_lbl = (
         f"Sí — Credencial RND/SENADIS: {credencial_rnd or 'No informada'}"
         if posee_discapacidad
         else "No declara discapacidad"
+    )
+
+    nota_cv_alerta = (
+        f"El archivo CV ({cv_size_mb:.1f} MB) quedó almacenado íntegro en el portal para descarga rápida desde <strong>Ofertas Laborales → Postulaciones ({folio})</strong>."
+        if (cv_filename and cv_en_plataforma_por_peso and cv_size_mb)
+        else "El archivo CV (si fue cargado) viene adjunto en este mensaje y también disponible en el portal."
     )
 
     alerta_html = construir_alerta_estado_html(
@@ -1032,7 +1049,7 @@ def construir_plantilla_postulacion_talento_institucion(
         titulo=f"Nueva Postulación en Trabaja con Nosotros ({folio})",
         cuerpo_html=(
             f"El vecino/postulante <strong>{nombre_completo}</strong> (RUN {run_formateado}) ha enviado su perfil "
-            f"curricular a través del portal institucional. El archivo CV (si fue cargado) viene adjunto en este mensaje."
+            f"curricular a través del portal institucional. {nota_cv_alerta}"
         ),
     )
 
