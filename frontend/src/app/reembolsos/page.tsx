@@ -153,10 +153,11 @@ function ReembolsosSocioView() {
       await refreshUser();
     }
     const esDirectivaOAdmin = Boolean(
-      user?.isSuperuser ||
-      ['ADMIN', 'SUPERUSUARIO', 'PRESIDENTE', 'TESORERO', 'SECRETARIO', 'AUDITOR'].includes(
-        (user?.rol || '').toUpperCase()
-      )
+      isAdminView &&
+      (user?.isSuperuser ||
+        ['ADMIN', 'SUPERUSUARIO', 'PRESIDENTE', 'TESORERO', 'SECRETARIO', 'AUDITOR'].includes(
+          (user?.rol || '').toUpperCase()
+        ))
     );
 
     // Intercepción estricta: Si tiene < 6 meses y no es directiva, mostrar DIRECTAMENTE el diálogo de carencia sin abrir el formulario

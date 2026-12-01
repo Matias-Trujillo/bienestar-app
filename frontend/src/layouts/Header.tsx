@@ -373,7 +373,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
     }
     limpiarNotificacionesVisuales();
     setViewMode(nuevoModo);
-    if (nuevoModo === 'socio' && ['/aprobaciones', '/finanzas', '/admin'].includes(pathname)) {
+    if (nuevoModo === 'socio' && ['/aprobaciones', '/finanzas', '/admin', '/ofertas'].includes(pathname)) {
       router.push('/');
     }
   };

@@ -272,7 +272,7 @@ async def test_resumen_general_calcula_novedades_pendientes_rechazadas_y_activid
         )
     )
 
-    # 6. Registro en AuditLog de hoy
+    # 6. Registro en AuditLog de hoy (usa `ahora` para no cruzar medianoche UTC entre 00:00 y 01:00)
     db_session.add(
         AuditLog(
             usuario_id=usuario_admin.id,
@@ -284,7 +284,7 @@ async def test_resumen_general_calcula_novedades_pendientes_rechazadas_y_activid
             recurso_tipo="SolicitudReembolso",
             recurso_id="RMB-2026-0102",
             detalles="Aprobado en revisión directiva.",
-            created_at=hace_1h,
+            created_at=ahora,
         )
     )
     await db_session.commit()
