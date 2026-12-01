@@ -8,14 +8,18 @@ from app.api.deps import get_current_user, require_roles
 from app.db.session import get_db
 from app.models import User, UserRole
 from app.schemas.finanzas import (
+    ActualizarSueldoDesdeAporteIn,
     AporteMunicipalUtmIn,
     AporteMunicipalUtmOut,
+    BorradorConciliacionIn,
     CartolaBancoEstadoIn,
     CartolaConciliacionResultOut,
     ChequeEnTransitoOut,
     ConciliacionPlanillaDetalleOut,
     ConciliacionPlanillaIn,
     ConciliacionPlanillaOut,
+    ConfirmarBorradorIn,
+    HistorialAporteSocioOut,
     Padron31DicOut,
     PagoAporteMensualOut,
     RegularizarAporteIn,
@@ -178,6 +182,115 @@ async def get_conciliacion_detalle(
     db: AsyncSession = Depends(get_db),
 ):
     return await ConciliacionService.obtener_detalle_conciliacion(db, conciliacion_id)
+
+
+@router.post(
+    "/conciliacion/borrador",
+    response_model=ConciliacionPlanillaDetalleOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Generar borrador mensual 4% en estado EN_REVISION para descarga y validación Excel/CSV",
+)
+async def post_generar_borrador_cod47(
+    payload: BorradorConciliacionIn,
+    request: Request,
+    user: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    return await ConciliacionService.generar_borrador_mensual(
+        db, payload, user, ip_origen=_extraer_ip(request)
+    )
+
+
+@router.post(
+    "/conciliacion/planillas/{conciliacion_id}/confirmar",
+    response_model=ConciliacionPlanillaDetalleOut,
+    summary="Confirmar borrador EN_REVISION con planilla Excel/CSV validada, detectar variaciones e impactar socios",
+)
+async def post_confirmar_borrador_cod47(
+    conciliacion_id: int,
+    payload: ConfirmarBorradorIn,
+    request: Request,
+    user: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    return await ConciliacionService.confirmar_borrador_cod47(
+        db, conciliacion_id, payload, user, ip_origen=_extraer_ip(request)
+    )
+
+
+@router.patch(
+    "/conciliacion/aportes/{aporte_id}/actualizar-sueldo",
+    response_model=PagoAporteMensualOut,
+    summary="Confirmar nuevo sueldo base del socio detectado desde una variación en planilla Cód. 47",
+)
+async def patch_actualizar_sueldo_desde_aporte(
+    aporte_id: int,
+    payload: ActualizarSueldoDesdeAporteIn,
+    request: Request,
+    user: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    return await ConciliacionService.actualizar_sueldo_desde_aporte(
+        db, aporte_id, payload, user, ip_origen=_extraer_ip(request)
+    )
+
+
+@router.get(
+    "/socios/{socio_id}/historial-4pct",
+    response_model=HistorialAporteSocioOut,
+    summary="Consultar cartola mensual del 4% y progreso de carencia de un socio específico (Directiva/Admin)",
+)
+async def get_historial_4pct_socio(
+    socio_id: int,
+    _: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.AUDITOR,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    return await ConciliacionService.obtener_historial_4pct_socio(db, socio_id)
+
+
+@router.get(
+    "/mi-historial-4pct",
+    response_model=HistorialAporteSocioOut,
+    summary="Consultar mi propia cartola mensual del 4% y progreso de carencia (Socio autenticado)",
+)
+async def get_mi_historial_4pct(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await ConciliacionService.obtener_historial_4pct_socio(db, current_user.id)
 
 
 @router.post(

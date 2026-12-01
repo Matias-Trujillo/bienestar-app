@@ -1,4 +1,4 @@
-export type EstadoPrevisional = 'Al día' | 'Pendiente' | 'En mora';
+export type EstadoPrevisional = 'Al día' | 'Pendiente' | 'En mora' | 'Con brecha';
 
 export type EstadoMovimiento = 'Aprobado' | 'Pagado' | 'En Revisión' | 'Rechazado';
 
@@ -530,12 +530,17 @@ export interface KpiMetricItem {
 }
 
 export interface SocioNomina {
+  socioId?: number;
   folio: string;
   run: string;
   nombreCompleto: string;
   grado: string;
   calidadContractual: string;
   porcentajeRetencion: number;
+  sueldoBaseClp?: number;
+  cuotaEsperadaClp?: number;
+  mesesAntiguedad?: number;
+  estadoPrevisional?: string;
   fechaSesionAprobacion: string;
   numeroActa?: string | null;
   inicioDescuento: string;

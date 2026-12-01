@@ -175,6 +175,15 @@ class AdminService:
         if body.saldo_salud_disponible is not None and int(body.saldo_salud_disponible) != int(u.saldo_salud_disponible):
             cambios.append(f"Saldo salud: ${body.saldo_salud_disponible:,.0f}")
             u.saldo_salud_disponible = int(body.saldo_salud_disponible)
+        if body.estado_previsional is not None and body.estado_previsional.strip() and body.estado_previsional != u.estado_previsional:
+            cambios.append(f"Estado previsional: {body.estado_previsional}")
+            u.estado_previsional = body.estado_previsional.strip()
+        if body.sueldo_base_clp is not None and int(body.sueldo_base_clp) >= 200000 and int(body.sueldo_base_clp) != int(u.sueldo_base_clp or 750000):
+            cambios.append(f"Sueldo base: ${int(body.sueldo_base_clp):,.0f}")
+            u.sueldo_base_clp = int(body.sueldo_base_clp)
+        if body.grado is not None and body.grado.strip() and body.grado != u.grado:
+            cambios.append(f"Grado: {body.grado.strip()}")
+            u.grado = body.grado.strip()
 
         if body.password_bloqueada is not None and body.password_bloqueada != bloqueada:
             bloqueada = body.password_bloqueada

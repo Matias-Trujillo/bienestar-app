@@ -41,6 +41,8 @@ class CrearUsuarioIn(BaseModel):
     saldo_salud_disponible: int = 150000
     saldo_salud_total_anual: int = 150000
     cargas_registradas: int = 0
+    sueldo_base_clp: int = 750000
+    grado: str = "Grado 15"
 
 
 class EditarUsuarioIn(BaseModel):
@@ -53,6 +55,8 @@ class EditarUsuarioIn(BaseModel):
     saldo_salud_disponible: Optional[int] = None
     meses_antiguedad: Optional[int] = None
     estado_previsional: Optional[str] = None
+    sueldo_base_clp: Optional[int] = None
+    grado: Optional[str] = None
 
 
 class ParametroUpdateIn(BaseModel):

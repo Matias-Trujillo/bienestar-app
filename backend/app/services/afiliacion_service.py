@@ -999,14 +999,21 @@ class AfiliacionService:
                 else ("Habilitado (>=6m)" if (s.meses_antiguedad or 0) >= 6 else "En Carencia (<6m)")
             )
             calidad = _val(sa_match.calidad_contractual) if sa_match else "Planta / Contrata"
-            grado_val = sa_match.grado if sa_match and sa_match.grado else (s.departamento or "Grado Municipal")
+            grado_val = sa_match.grado if sa_match and sa_match.grado else (s.grado or s.departamento or "Grado 15")
+            sueldo_base = int(getattr(s, "sueldo_base_clp", None) or 750000)
+            cuota_esperada = int(round(sueldo_base * (settings.AFILIACION_PORCENTAJE_DESCUENTO / 100.0)))
             items.append({
+                "socioId": s.id,
                 "folio": sa_match.folio if sa_match else f"RET-{s.id:04d}",
                 "run": formatear_run(s.rut),
                 "nombreCompleto": s.nombre_completo,
                 "grado": grado_val,
                 "calidadContractual": calidad,
                 "porcentajeRetencion": settings.AFILIACION_PORCENTAJE_DESCUENTO,
+                "sueldoBaseClp": sueldo_base,
+                "cuotaEsperadaClp": cuota_esperada,
+                "mesesAntiguedad": int(s.meses_antiguedad or 0),
+                "estadoPrevisional": s.estado_previsional or "Al día",
                 "fechaSesionAprobacion": f_sesion,
                 "numeroActa": acta,
                 "inicioDescuento": periodo_actual,

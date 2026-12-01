@@ -41,6 +41,10 @@ interface PagoAporteDetalle {
   monto_esperado: number;
   monto_descontado_cod47: number;
   diferencia: number;
+  sueldo_base_registrado?: number;
+  sueldo_base_estimado_rrhh?: number | null;
+  cambio_detectado?: boolean;
+  antiguedad_aplicada?: boolean;
   estado: string;
   motivo_brecha: string;
   regularizado_por_nombre: string | null;
@@ -163,6 +167,8 @@ export default function ConciliacionBancariaPanel({
   const [refBanco, setRefBanco] = useState('');
   const [obsConciliacion, setObsConciliacion] = useState('');
   const [procesandoCod47, setProcesandoCod47] = useState(false);
+  const [generandoBorrador, setGenerandoBorrador] = useState(false);
+  const [actualizandoSueldoId, setActualizandoSueldoId] = useState<number | null>(null);
 
   // Modal regularización
   const [aporteARegularizar, setAporteARegularizar] = useState<PagoAporteDetalle | null>(null);
@@ -205,23 +211,105 @@ export default function ConciliacionBancariaPanel({
   }, [cargarDatos]);
 
   const totalDeclaradoPreview = filasCod47.reduce((acc, f) => acc + f.monto_descontado, 0);
+  const borradorPeriodo = conciliaciones.find(
+    (c) => c.periodo === periodo && c.estado === 'EN_REVISION'
+  );
+  const cambiosDetectadosPreview = filasCod47.filter(
+    (f) => f.monto_descontado !== f.monto_esperado
+  ).length;
+
+  const exportarBorradorCsv = (detallesBorrador: PagoAporteDetalle[], periodoTarget: string) => {
+    const header =
+      'RUN;Nombre;Sueldo_Base_Sistema;Monto_Esperado_4pct;Monto_Descontado_Cod47;Observacion';
+    const rows = detallesBorrador.map((d) => {
+      const sueldo = d.sueldo_base_registrado || 750000;
+      const obs = d.motivo_brecha || 'Descuento normal Cód. 47 (editar si hubo cambio en RRHH)';
+      return `${d.socio_rut};"${(d.socio_nombre || '').replace(/"/g, '""')}";${sueldo};${d.monto_esperado};${d.monto_descontado_cod47};"${obs.replace(/"/g, '""')}"`;
+    });
+    descargarCsv(`Borrador_Revision_Cod47_${periodoTarget}.csv`, [header, ...rows]);
+  };
+
+  const handleGenerarBorrador = async () => {
+    if (!token) return;
+    setGenerandoBorrador(true);
+    setMensajeError(null);
+    setMensajeOk(null);
+    try {
+      const borrador = await fetchFromApi<ConciliacionDetalle>('/finanzas/conciliacion/borrador', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          periodo,
+          observaciones: obsConciliacion.trim(),
+        }),
+      });
+      setDetalleActivo(borrador);
+      setMensajeOk(
+        `Borrador ${borrador.codigo} generado en estado EN_REVISION (${borrador.total_socios_evaluados} socios). Descarga el Excel/CSV para validar o editar montos y luego súbelo para confirmar.`
+      );
+      await cargarDatos();
+    } catch (err: unknown) {
+      setMensajeError(err instanceof Error ? err.message : 'No fue posible generar el borrador 4%.');
+    } finally {
+      setGenerandoBorrador(false);
+    }
+  };
+
+  const handleActualizarSueldoDesdeAporte = async (d: PagoAporteDetalle) => {
+    if (!token || !d.sueldo_base_estimado_rrhh) return;
+    setActualizandoSueldoId(d.id);
+    setMensajeError(null);
+    try {
+      await fetchFromApi<PagoAporteDetalle>(
+        `/finanzas/conciliacion/aportes/${d.id}/actualizar-sueldo`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            nuevo_sueldo_base_clp: d.sueldo_base_estimado_rrhh,
+            observacion: `Sueldo base actualizado a ${formatClp(d.sueldo_base_estimado_rrhh)} por aumento detectado en planilla ${d.periodo}.`,
+          }),
+        }
+      );
+      setMensajeOk(
+        `Sueldo base de ${d.socio_nombre} actualizado a ${formatClp(d.sueldo_base_estimado_rrhh)} y registrado en auditoría.`
+      );
+      await Promise.all([
+        cargarDatos(),
+        abrirDetalleConciliacion(d.conciliacion_id),
+        onRefreshFinanzas?.(),
+      ]);
+    } catch (err: unknown) {
+      setMensajeError(err instanceof Error ? err.message : 'Error al actualizar sueldo base.');
+    } finally {
+      setActualizandoSueldoId(null);
+    }
+  };
 
   const descargarPlantillaCod47 = () => {
+    if (detalleActivo && detalleActivo.estado === 'EN_REVISION' && detalleActivo.detalles.length > 0) {
+      exportarBorradorCsv(detalleActivo.detalles, detalleActivo.periodo);
+      return;
+    }
     const socios = nomina?.socios || [];
-    const header = 'RUN;Nombre;Monto_Esperado_4pct;Monto_Descontado_Cod47;Observacion';
+    const header =
+      'RUN;Nombre;Sueldo_Base_Sistema;Monto_Esperado_4pct;Monto_Descontado_Cod47;Observacion';
     const rows =
       socios.length > 0
-        ? socios.map((s, idx) => {
-          const esperado = 32000;
-          // Deja el último socio con una brecha de ejemplo para probar regularización
-          const descontado = socios.length > 1 && idx === socios.length - 1 ? 20000 : esperado;
-          const obs =
-            descontado < esperado ? 'Licencia médica parcial (ejemplo brecha)' : 'Descuento normal Cód. 47';
-          return `${s.run};"${s.nombreCompleto}";${esperado};${descontado};"${obs}"`;
+        ? socios.map((s) => {
+          const sueldo = s.sueldoBaseClp || 750000;
+          const esperado = s.cuotaEsperadaClp || Math.round(sueldo * 0.04);
+          return `${s.run};"${(s.nombreCompleto || '').replace(/"/g, '""')}";${sueldo};${esperado};${esperado};"Descuento normal Cód. 47"`;
         })
         : [
-          '12.345.678-5;"Funcionario Ejemplo 1";32000;32000;"Descuento normal Cód. 47"',
-          '15.678.901-2;"Funcionario Ejemplo 2";32000;20000;"Licencia médica parcial"',
+          '12.345.678-5;"Funcionario Ejemplo 1";750000;30000;30000;"Descuento normal Cód. 47"',
+          '15.678.901-2;"Funcionario Ejemplo 2";750000;30000;36000;"Ejemplo aumento de sueldo (+20%)"',
         ];
     descargarCsv(`Plantilla_RRHH_Cod47_${periodo}.csv`, [header, ...rows]);
   };
@@ -323,24 +411,40 @@ export default function ConciliacionBancariaPanel({
     setMensajeError(null);
     setMensajeOk(null);
     try {
-      const res = await fetchFromApi<ConciliacionDetalle>('/finanzas/conciliacion/planillas', {
+      const endpoint = borradorPeriodo
+        ? `/finanzas/conciliacion/planillas/${borradorPeriodo.id}/confirmar`
+        : '/finanzas/conciliacion/planillas';
+      const bodyPayload = borradorPeriodo
+        ? {
+            archivo_rrhh_nombre: archivoRrhhNombre || 'planilla_cod47_validada.csv',
+            monto_cartola_banco: parseMontoClp(montoBanco),
+            comprobante_banco_ref: refBanco.trim(),
+            observaciones: obsConciliacion.trim(),
+            filas_cod47: filasCod47,
+          }
+        : {
+            periodo,
+            archivo_rrhh_nombre: archivoRrhhNombre || 'planilla_cod47.csv',
+            monto_cartola_banco: parseMontoClp(montoBanco),
+            comprobante_banco_ref: refBanco.trim(),
+            observaciones: obsConciliacion.trim(),
+            filas_cod47: filasCod47,
+          };
+
+      const res = await fetchFromApi<ConciliacionDetalle>(endpoint, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          periodo,
-          archivo_rrhh_nombre: archivoRrhhNombre || 'planilla_cod47.csv',
-          monto_cartola_banco: parseMontoClp(montoBanco),
-          comprobante_banco_ref: refBanco.trim(),
-          observaciones: obsConciliacion.trim(),
-          filas_cod47: filasCod47,
-        }),
+        body: JSON.stringify(bodyPayload),
       });
       setDetalleActivo(res);
+      const varCount = res.detalles.filter((d) => d.estado === 'VARIACION_SUELDO').length;
       setMensajeOk(
-        `Conciliación ${res.codigo} procesada: ${res.socios_al_dia} al día, ${res.socios_con_brecha} con brecha.`
+        `Conciliación ${res.codigo} confirmada: ${res.socios_al_dia} al día` +
+          (varCount > 0 ? ` (${varCount} variación salarial detectada)` : '') +
+          `, ${res.socios_con_brecha} con brecha. Antigüedad y estado previsional de los socios actualizados.`
       );
       setFilasCod47([]);
       setArchivoRrhhNombre('');
@@ -395,8 +499,8 @@ export default function ConciliacionBancariaPanel({
       setAporteARegularizar(null);
       setMotivoReg('');
       setMontoReg('');
-      setMensajeOk('Brecha regularizada correctamente y registrada en auditoría.');
-      await Promise.all([cargarDatos(), abrirDetalleConciliacion(concId)]);
+      setMensajeOk('Brecha regularizada: cuota acreditada al socio (+1 mes) y registrada en auditoría.');
+      await Promise.all([cargarDatos(), abrirDetalleConciliacion(concId), onRefreshFinanzas?.()]);
     } catch (err: unknown) {
       setMensajeError(err instanceof Error ? err.message : 'Error al regularizar brecha.');
     } finally {
@@ -583,21 +687,48 @@ export default function ConciliacionBancariaPanel({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Importar Planilla Mensual RRHH (Código 47)
+                    Flujo de Revisión y Conciliación Mensual 4% (Código 47)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Sube el archivo CSV devuelto por Remuneraciones y compáralo con el abono recibido en BancoEstado.
+                    1) Genera el borrador en revisión desde la web → 2) Descarga el Excel/CSV para validar o editar diferencias → 3) Sube el archivo validado para confirmar y actualizar perfiles.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={descargarPlantillaCod47}
-                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Descargar Plantilla de Ejemplo</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={generandoBorrador}
+                    onClick={handleGenerarBorrador}
+                    className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#006799] border border-sky-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <span>{generandoBorrador ? 'Generando...' : '1. Generar Borrador (En Revisión)'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={descargarPlantillaCod47}
+                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>2. Descargar Excel/CSV</span>
+                  </button>
+                </div>
               </div>
+
+              {borradorPeriodo && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <strong>Borrador activo en revisión:</strong> {borradorPeriodo.codigo} ({borradorPeriodo.periodo}) •{' '}
+                    Proyección 4%: <strong>{formatClp(borradorPeriodo.monto_declarado_rrhh)}</strong> ({borradorPeriodo.total_socios_evaluados} socios). Aún no impacta caja ni antigüedad hasta confirmar.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => abrirDetalleConciliacion(borradorPeriodo.id)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold text-[11px] hover:bg-amber-100 cursor-pointer"
+                  >
+                    Revisar borrador
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <div>
@@ -648,8 +779,11 @@ export default function ConciliacionBancariaPanel({
                     </div>
                     <div className="text-[11px] text-slate-500">
                       {filasCod47.length > 0
-                        ? `${filasCod47.length} fila(s) leídas • Total declarado RRHH: ${formatClp(totalDeclaradoPreview)}`
-                        : 'Columnas: RUN;Nombre;Monto_Esperado_4pct;Monto_Descontado_Cod47;Observacion'}
+                        ? `${filasCod47.length} fila(s) leídas • Total RRHH: ${formatClp(totalDeclaradoPreview)}` +
+                          (cambiosDetectadosPreview > 0
+                            ? ` • ${cambiosDetectadosPreview} cambio(s)/diferencia(s) detectados`
+                            : ' • Sin diferencias respecto a lo esperado')
+                        : 'Columnas: RUN;Nombre;Sueldo_Base_Sistema;Monto_Esperado_4pct;Monto_Descontado_Cod47;Observacion'}
                     </div>
                   </div>
                 </div>
@@ -677,7 +811,11 @@ export default function ConciliacionBancariaPanel({
                   disabled={procesandoCod47 || filasCod47.length === 0}
                   className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0c2b45] to-[#006799] hover:opacity-95 text-white font-semibold shadow-sm cursor-pointer disabled:opacity-50 shrink-0"
                 >
-                  {procesandoCod47 ? 'Conciliando...' : 'Ejecutar Conciliación Cód. 47'}
+                  {procesandoCod47
+                    ? 'Confirmando y actualizando perfiles...'
+                    : borradorPeriodo
+                      ? `3. Confirmar Borrador (${borradorPeriodo.codigo})`
+                      : '3. Ejecutar Conciliación Cód. 47'}
                 </button>
               </div>
             </form>
@@ -733,12 +871,14 @@ export default function ConciliacionBancariaPanel({
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${c.estado === 'CUADRADA'
                                 ? 'bg-emerald-50 text-[#166534] border border-emerald-200'
-                                : c.estado === 'REGULARIZADA'
-                                  ? 'bg-sky-50 text-[#006799] border border-sky-200'
-                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                : c.estado === 'EN_REVISION'
+                                  ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                  : c.estado === 'REGULARIZADA'
+                                    ? 'bg-sky-50 text-[#006799] border border-sky-200'
+                                    : 'bg-amber-50 text-amber-800 border border-amber-200'
                               }`}
                           >
-                            {c.estado}
+                            {c.estado === 'EN_REVISION' ? 'EN REVISIÓN' : c.estado}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
@@ -770,13 +910,25 @@ export default function ConciliacionBancariaPanel({
                     Diferencia Banco vs RRHH: <span className="font-semibold">{formatClp(detalleActivo.diferencia_clp)}</span>
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setDetalleActivo(null)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
-                >
-                  Cerrar detalle
-                </button>
+                <div className="flex items-center gap-2">
+                  {detalleActivo.estado === 'EN_REVISION' && (
+                    <button
+                      type="button"
+                      onClick={() => exportarBorradorCsv(detalleActivo.detalles, detalleActivo.periodo)}
+                      className="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-xs font-bold text-[#006799] border border-sky-200 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Descargar Excel/CSV</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDetalleActivo(null)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+                  >
+                    Cerrar detalle
+                  </button>
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
@@ -796,21 +948,48 @@ export default function ConciliacionBancariaPanel({
                           <div className="font-semibold text-slate-900">{d.socio_nombre}</div>
                           <div className="text-slate-500 tabular-nums">{d.socio_rut}</div>
                         </td>
-                        <td className="py-3 px-4 text-right tabular-nums">{formatClp(d.monto_esperado)}</td>
+                        <td className="py-3 px-4 text-right tabular-nums">
+                          <div>{formatClp(d.monto_esperado)}</div>
+                          {d.sueldo_base_registrado ? (
+                            <div className="text-[10px] text-slate-400">
+                              Base {formatClp(d.sueldo_base_registrado)}
+                            </div>
+                          ) : null}
+                        </td>
                         <td className="py-3 px-4 text-right font-semibold tabular-nums">
                           {formatClp(d.monto_descontado_cod47)}
                         </td>
                         <td className="py-3 px-4">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${d.estado === 'AL_DIA'
-                                ? 'bg-emerald-50 text-[#166534]'
-                                : d.estado === 'REGULARIZADO'
-                                  ? 'bg-sky-50 text-[#006799]'
-                                  : 'bg-rose-50 text-rose-700'
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                d.estado === 'AL_DIA'
+                                  ? 'bg-emerald-50 text-[#166534]'
+                                  : d.estado === 'VARIACION_SUELDO'
+                                    ? 'bg-sky-50 text-[#006799] border border-sky-200'
+                                    : d.estado === 'PENDIENTE_REVISION'
+                                      ? 'bg-indigo-50 text-indigo-700'
+                                      : d.estado === 'REGULARIZADO'
+                                        ? 'bg-teal-50 text-teal-800'
+                                        : 'bg-rose-50 text-rose-700'
                               }`}
-                          >
-                            {d.estado === 'AL_DIA' ? 'Al día' : d.estado === 'REGULARIZADO' ? 'Regularizado' : 'Con brecha'}
-                          </span>
+                            >
+                              {d.estado === 'AL_DIA'
+                                ? 'Al día'
+                                : d.estado === 'VARIACION_SUELDO'
+                                  ? 'Aumento salarial detectado'
+                                  : d.estado === 'PENDIENTE_REVISION'
+                                    ? 'Pendiente revisión'
+                                    : d.estado === 'REGULARIZADO'
+                                      ? 'Regularizado'
+                                      : 'Con brecha'}
+                            </span>
+                            {d.antiguedad_aplicada && (
+                              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50/70 px-1.5 py-0.5 rounded">
+                                +1 mes
+                              </span>
+                            )}
+                          </div>
                           {d.motivo_brecha && (
                             <div className="text-[11px] text-slate-500 mt-0.5">{d.motivo_brecha}</div>
                           )}
@@ -829,8 +1008,22 @@ export default function ConciliacionBancariaPanel({
                               >
                                 Regularizar
                               </button>
+                            ) : d.estado === 'VARIACION_SUELDO' && d.sueldo_base_estimado_rrhh ? (
+                              <button
+                                type="button"
+                                disabled={actualizandoSueldoId === d.id}
+                                onClick={() => handleActualizarSueldoDesdeAporte(d)}
+                                className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#006799] border border-sky-200 font-semibold cursor-pointer disabled:opacity-50"
+                                title={`Actualizar sueldo base del socio a ${formatClp(d.sueldo_base_estimado_rrhh)}`}
+                              >
+                                {actualizandoSueldoId === d.id
+                                  ? 'Actualizando...'
+                                  : `Actualizar a ${formatClp(d.sueldo_base_estimado_rrhh)}`}
+                              </button>
                             ) : (
-                              <span className="text-slate-400 text-[11px]">OK</span>
+                              <span className="text-slate-400 text-[11px]">
+                                {d.estado === 'PENDIENTE_REVISION' ? 'En borrador' : 'OK'}
+                              </span>
                             )}
                           </td>
                         )}

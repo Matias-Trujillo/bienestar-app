@@ -6,6 +6,7 @@ import { DashboardCards } from '@/components/DashboardCards';
 import { QuickActions } from '@/components/QuickActions';
 import { MovementsTable } from '@/components/MovementsTable';
 import { AdminOverviewDashboard } from '@/components/admin/AdminOverviewDashboard';
+import { MiCartola4PctCard } from '@/components/finanzas/HistorialCuotas4PctModal';
 import { KpiMetricItem } from '@/types';
 
 // [ESTUDIANTE INFORMÁTICA] Construye los 4 metadatos de filiación del funcionario para la cabecera ejecutiva.
@@ -25,7 +26,7 @@ function buildFiliacionMetrics(
 
 // [ESTUDIANTE INFORMÁTICA] Portada principal dual: Resumen General Ejecutivo en Vista Admin y Hoja de Socio en Vista Usuario.
 export default function DashboardPage() {
-  const { user, isAdminView } = useAuth();
+  const { user, token, isAdminView } = useAuth();
 
   if (isAdminView) {
     return <AdminOverviewDashboard />;
@@ -119,6 +120,11 @@ export default function DashboardPage() {
           estadoPrevisional={user?.estadoPrevisional ?? 'Al día'}
           cargasFamiliares={user?.cargasRegistradas ?? 2}
         />
+      </section>
+
+      {/* Sección 2.5: Cartola de Cotizaciones 4% y Progreso de Carencia */}
+      <section className="min-w-0">
+        <MiCartola4PctCard token={token} />
       </section>
 
       {/* Sección 3: Historial de Movimientos */}

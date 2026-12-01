@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -92,6 +92,10 @@ class PagoAporteMensual(Base, TimestampMixin):
     monto_esperado: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     monto_descontado_cod47: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     diferencia: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sueldo_base_registrado: Mapped[int] = mapped_column(Integer, nullable=False, default=750000)
+    sueldo_base_estimado_rrhh: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cambio_detectado: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    antiguedad_aplicada: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     estado: Mapped[str] = mapped_column(String(25), nullable=False, default="AL_DIA")
     motivo_brecha: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default="")
 

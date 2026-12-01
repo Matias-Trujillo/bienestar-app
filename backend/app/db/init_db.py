@@ -180,6 +180,12 @@ async def _ejecutar_init_db() -> None:
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS password_bloqueada BOOLEAN NOT NULL DEFAULT FALSE;",
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS debe_cambiar_password BOOLEAN NOT NULL DEFAULT FALSE;",
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultimo_cambio_password TIMESTAMPTZ;",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sueldo_base_clp INTEGER NOT NULL DEFAULT 750000;",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS grado VARCHAR(40) NOT NULL DEFAULT 'Grado 15';",
+            "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS sueldo_base_registrado INTEGER NOT NULL DEFAULT 750000;",
+            "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS sueldo_base_estimado_rrhh INTEGER;",
+            "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS cambio_detectado BOOLEAN NOT NULL DEFAULT FALSE;",
+            "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS antiguedad_aplicada BOOLEAN NOT NULL DEFAULT FALSE;",
         ]
         for sql in nuevas_columnas:
             await conn.execute(text(sql))

@@ -52,6 +52,8 @@ class User(Base, TimestampMixin):
     saldo_salud_total_anual: Mapped[int] = mapped_column(Integer, default=150000)
     cargas_registradas: Mapped[int] = mapped_column(Integer, default=0)
     meses_antiguedad: Mapped[int] = mapped_column(Integer, default=12)
+    sueldo_base_clp: Mapped[int] = mapped_column(Integer, default=750000, server_default="750000")
+    grado: Mapped[str] = mapped_column(String(40), default="Grado 15", server_default="Grado 15")
 
     # [ESTUDIANTE INFORMÁTICA] Atributos de seguridad de acceso normalizados en 3FN directamente en la entidad usuarios
     intentos_fallidos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

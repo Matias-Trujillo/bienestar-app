@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models import (
     AuditLog,
     ConciliacionPlanilla,
@@ -17,6 +18,8 @@ from app.models import (
     UserRole,
 )
 from app.schemas.finanzas import (
+    ActualizarSueldoDesdeAporteIn,
+    BorradorConciliacionIn,
     CartolaBancoEstadoIn,
     CartolaConciliacionResultOut,
     ChequeConciliadoOut,
@@ -24,6 +27,9 @@ from app.schemas.finanzas import (
     ConciliacionPlanillaDetalleOut,
     ConciliacionPlanillaIn,
     ConciliacionPlanillaOut,
+    ConfirmarBorradorIn,
+    HistorialAporteSocioItemOut,
+    HistorialAporteSocioOut,
     PagoAporteMensualOut,
     RegularizarAporteIn,
 )
@@ -31,6 +37,30 @@ from app.schemas.finanzas import (
 
 def _normalizar_rut(rut: str) -> str:
     return re.sub(r"[^0-9kK]", "", (rut or "")).upper()
+
+
+def _calcular_cuota_4pct(sueldo_base_clp: Optional[int]) -> int:
+    base = int(sueldo_base_clp or 750000)
+    pct = settings.AFILIACION_PORCENTAJE_DESCUENTO / 100.0
+    return int(round(base * pct))
+
+
+def _estimar_sueldo_desde_cuota(cuota_clp: int) -> int:
+    pct = settings.AFILIACION_PORCENTAJE_DESCUENTO / 100.0
+    if pct <= 0 or cuota_clp <= 0:
+        return 750000
+    return int(round(cuota_clp / pct))
+
+
+def _formatear_antiguedad(meses: int) -> str:
+    total = max(0, int(meses))
+    anios = total // 12
+    resto = total % 12
+    if anios == 0:
+        return f"{resto} {'Mes' if resto == 1 else 'Meses'}"
+    if resto == 0:
+        return f"{anios} {'Año' if anios == 1 else 'Años'}"
+    return f"{anios} {'Año' if anios == 1 else 'Años'}, {resto} {'Mes' if resto == 1 else 'Meses'}"
 
 
 def _normalizar_numero_cheque(valor: str) -> str:
@@ -78,6 +108,10 @@ def _detalle_to_out(d: PagoAporteMensual) -> PagoAporteMensualOut:
         monto_esperado=d.monto_esperado,
         monto_descontado_cod47=d.monto_descontado_cod47,
         diferencia=d.diferencia,
+        sueldo_base_registrado=int(getattr(d, "sueldo_base_registrado", 750000) or 750000),
+        sueldo_base_estimado_rrhh=getattr(d, "sueldo_base_estimado_rrhh", None),
+        cambio_detectado=bool(getattr(d, "cambio_detectado", False)),
+        antiguedad_aplicada=bool(getattr(d, "antiguedad_aplicada", False)),
         estado=d.estado,
         motivo_brecha=d.motivo_brecha or "",
         regularizado_por_nombre=d.regularizado_por_nombre,
@@ -86,9 +120,280 @@ def _detalle_to_out(d: PagoAporteMensual) -> PagoAporteMensualOut:
 
 
 class ConciliacionService:
-    """Gestiona la conciliación de aportes 4% (Cód. 47) y el cruce bancario de cheques."""
+    """Gestiona la conciliación de aportes 4% (Cód. 47), sincronización con socios y cruce BancoEstado."""
 
     DIAS_ALERTA_CHEQUE = 60
+    ESTADOS_ACREDITAN_MES = ("AL_DIA", "VARIACION_SUELDO", "REGULARIZADO")
+
+    @classmethod
+    async def _sincronizar_perfil_socio_post_aporte(
+        cls, db: AsyncSession, socio: User, detalle: PagoAporteMensual
+    ) -> None:
+        """Impacta la cuota 4% confirmada en `User.meses_antiguedad`, `antiguedad` y `estado_previsional`.
+
+        Es estrictamente idempotente por (socio_id, periodo): un mismo YYYY-MM jamás suma dos veces.
+        """
+        if detalle.estado in cls.ESTADOS_ACREDITAN_MES and not detalle.antiguedad_aplicada:
+            ya_acreditado_periodo = await db.scalar(
+                select(PagoAporteMensual.id)
+                .join(ConciliacionPlanilla, PagoAporteMensual.conciliacion_id == ConciliacionPlanilla.id)
+                .where(
+                    PagoAporteMensual.socio_id == socio.id,
+                    PagoAporteMensual.periodo == detalle.periodo,
+                    PagoAporteMensual.antiguedad_aplicada == True,  # noqa: E712
+                    PagoAporteMensual.id != detalle.id,
+                    ConciliacionPlanilla.estado != "EN_REVISION",
+                )
+            )
+            if not ya_acreditado_periodo:
+                nuevos_meses = int(socio.meses_antiguedad or 0) + 1
+                socio.meses_antiguedad = nuevos_meses
+                socio.antiguedad = _formatear_antiguedad(nuevos_meses)
+                detalle.antiguedad_aplicada = True
+
+        # Evaluar si al socio le queda alguna brecha abierta en conciliaciones confirmadas
+        await db.flush()
+        brechas_abiertas = (
+            await db.scalar(
+                select(func.count(PagoAporteMensual.id))
+                .join(ConciliacionPlanilla, PagoAporteMensual.conciliacion_id == ConciliacionPlanilla.id)
+                .where(
+                    PagoAporteMensual.socio_id == socio.id,
+                    PagoAporteMensual.estado == "BRECHA",
+                    ConciliacionPlanilla.estado != "EN_REVISION",
+                )
+            )
+            or 0
+        )
+        socio.estado_previsional = "Con brecha" if brechas_abiertas > 0 else "Al día"
+        db.add(socio)
+
+    @classmethod
+    def _clasificar_descuento_cod47(
+        cls,
+        esperado: int,
+        descontado: int,
+        observacion_usuario: str = "",
+    ) -> tuple[str, Optional[int], bool, str]:
+        """Clasifica una fila Cód. 47 detectando brechas o posibles aumentos de sueldo no actualizados."""
+        if descontado <= 0 or descontado < esperado:
+            motivo = (
+                observacion_usuario
+                or "Descuento inferior al 4% esperado o en cero (posible licencia médica o permiso sin goce)."
+            )
+            return "BRECHA", None, True, motivo
+        if esperado > 0 and descontado > esperado:
+            sueldo_est = _estimar_sueldo_desde_cuota(descontado)
+            motivo = (
+                observacion_usuario
+                or (
+                    f"Posible aumento salarial detectado: RRHH descontó ${descontado:,.0f} vs "
+                    f"${esperado:,.0f} esperado (sueldo base estimado: ${sueldo_est:,.0f})."
+                )
+            )
+            return "VARIACION_SUELDO", sueldo_est, True, motivo
+        return "AL_DIA", None, False, observacion_usuario
+
+    @classmethod
+    async def generar_borrador_mensual(
+        cls,
+        db: AsyncSession,
+        payload: BorradorConciliacionIn,
+        usuario: User,
+        ip_origen: str = "127.0.0.1",
+    ) -> ConciliacionPlanillaDetalleOut:
+        """Genera (o regenera) una propuesta mensual 4% en estado EN_REVISION sin impactar aún socios ni caja."""
+        ya_confirmada = await db.scalar(
+            select(ConciliacionPlanilla).where(
+                ConciliacionPlanilla.periodo == payload.periodo,
+                ConciliacionPlanilla.estado != "EN_REVISION",
+            )
+        )
+        if ya_confirmada:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"El período {payload.periodo} ya cuenta con la conciliación confirmada "
+                    f"{ya_confirmada.codigo}. No se permiten conciliaciones duplicadas para un mismo mes."
+                ),
+            )
+
+        borrador_previo = await db.scalar(
+            select(ConciliacionPlanilla).where(
+                ConciliacionPlanilla.periodo == payload.periodo,
+                ConciliacionPlanilla.estado == "EN_REVISION",
+            )
+        )
+        if borrador_previo:
+            await db.delete(borrador_previo)
+            await db.flush()
+
+        socios_activos = (
+            await db.scalars(
+                select(User)
+                .where(
+                    User.rol == UserRole.SOCIO,
+                    User.is_active == True,  # noqa: E712
+                )
+                .order_by(User.nombre_completo.asc())
+            )
+        ).all()
+
+        if not socios_activos:
+            raise HTTPException(
+                status_code=400,
+                detail="No existen socios activos registrados para generar el borrador mensual del 4%.",
+            )
+
+        correlativo = (
+            await db.scalar(
+                select(func.count(ConciliacionPlanilla.id)).where(
+                    ConciliacionPlanilla.periodo == payload.periodo
+                )
+            )
+            or 0
+        ) + 1
+        periodo_compact = payload.periodo.replace("-", "")
+        codigo = f"REV-{periodo_compact}-{correlativo:03d}"
+        while await db.scalar(select(ConciliacionPlanilla.id).where(ConciliacionPlanilla.codigo == codigo)):
+            correlativo += 1
+            codigo = f"REV-{periodo_compact}-{correlativo:03d}"
+
+        total_esperado = 0
+        conciliacion = ConciliacionPlanilla(
+            codigo=codigo,
+            periodo=payload.periodo,
+            archivo_rrhh_nombre=f"Borrador_Cod47_{payload.periodo}.csv",
+            monto_declarado_rrhh=0,
+            monto_cartola_banco=0,
+            diferencia_clp=0,
+            comprobante_banco_ref="PENDIENTE_VALIDACION",
+            estado="EN_REVISION",
+            observaciones=(payload.observaciones or "").strip() or "Propuesta mensual generada para revisión contra planilla RRHH.",
+            registrado_por_id=usuario.id,
+            registrado_por_nombre=usuario.nombre_completo,
+        )
+        db.add(conciliacion)
+        await db.flush()
+
+        detalles_creados: List[PagoAporteMensual] = []
+        for socio in socios_activos:
+            sueldo_base = int(getattr(socio, "sueldo_base_clp", None) or 750000)
+            esperado = _calcular_cuota_4pct(sueldo_base)
+            total_esperado += esperado
+            det = PagoAporteMensual(
+                conciliacion_id=conciliacion.id,
+                socio_id=socio.id,
+                socio_rut=socio.rut,
+                socio_nombre=socio.nombre_completo,
+                periodo=payload.periodo,
+                sueldo_base_registrado=sueldo_base,
+                sueldo_base_estimado_rrhh=None,
+                monto_esperado=esperado,
+                monto_descontado_cod47=esperado,
+                diferencia=0,
+                cambio_detectado=False,
+                antiguedad_aplicada=False,
+                estado="PENDIENTE_REVISION",
+                motivo_brecha="",
+            )
+            db.add(det)
+            detalles_creados.append(det)
+
+        conciliacion.monto_declarado_rrhh = total_esperado
+        conciliacion.total_socios_evaluados = len(detalles_creados)
+        conciliacion.socios_al_dia = 0
+        conciliacion.socios_con_brecha = 0
+
+        db.add(
+            AuditLog(
+                usuario_id=usuario.id,
+                usuario_nombre=usuario.nombre_completo,
+                usuario_rut=usuario.rut,
+                usuario_rol=usuario.rol.value if hasattr(usuario.rol, "value") else str(usuario.rol),
+                modulo="FINANZAS",
+                accion="GENERAR_BORRADOR_COD47",
+                recurso_tipo="ConciliacionPlanilla",
+                recurso_id=codigo,
+                detalles=(
+                    f"Borrador {codigo} período {payload.periodo} generado en estado EN_REVISION para "
+                    f"{len(detalles_creados)} socios (proyección 4%: ${total_esperado:,.0f} CLP)."
+                ),
+                ip_origen=ip_origen,
+            )
+        )
+        await db.commit()
+        await db.refresh(conciliacion)
+        for d in detalles_creados:
+            await db.refresh(d)
+
+        base = _conciliacion_to_out(conciliacion)
+        return ConciliacionPlanillaDetalleOut(
+            **base.model_dump(),
+            detalles=[_detalle_to_out(d) for d in detalles_creados],
+        )
+
+    @classmethod
+    async def confirmar_borrador_cod47(
+        cls,
+        db: AsyncSession,
+        conciliacion_id: int,
+        payload: ConfirmarBorradorIn,
+        usuario: User,
+        ip_origen: str = "127.0.0.1",
+    ) -> ConciliacionPlanillaDetalleOut:
+        """Valida un borrador EN_REVISION con la planilla Excel/CSV editada, detecta cambios e impacta socios."""
+        conciliacion = await db.scalar(
+            select(ConciliacionPlanilla).where(ConciliacionPlanilla.id == conciliacion_id)
+        )
+        if not conciliacion:
+            raise HTTPException(status_code=404, detail="Borrador de conciliación no encontrado.")
+        if conciliacion.estado != "EN_REVISION":
+            raise HTTPException(
+                status_code=409,
+                detail=f"La conciliación {conciliacion.codigo} ya fue confirmada (estado: {conciliacion.estado}).",
+            )
+
+        ya_confirmada = await db.scalar(
+            select(ConciliacionPlanilla).where(
+                ConciliacionPlanilla.periodo == conciliacion.periodo,
+                ConciliacionPlanilla.estado != "EN_REVISION",
+                ConciliacionPlanilla.id != conciliacion.id,
+            )
+        )
+        if ya_confirmada:
+            raise HTTPException(
+                status_code=409,
+                detail=f"El período {conciliacion.periodo} ya fue conciliado en {ya_confirmada.codigo}.",
+            )
+
+        # Eliminar detalles preliminares del borrador para reemplazarlos con el cruce validado
+        detalles_previos = (
+            await db.scalars(
+                select(PagoAporteMensual).where(PagoAporteMensual.conciliacion_id == conciliacion.id)
+            )
+        ).all()
+        mapa_esperado_borrador: Dict[str, int] = {
+            _normalizar_rut(d.socio_rut): int(d.monto_esperado) for d in detalles_previos
+        }
+        for d_old in detalles_previos:
+            await db.delete(d_old)
+        await db.flush()
+
+        return await cls._aplicar_cruce_y_confirmar(
+            db=db,
+            conciliacion=conciliacion,
+            periodo=conciliacion.periodo,
+            archivo_rrhh_nombre=payload.archivo_rrhh_nombre,
+            monto_cartola_banco=payload.monto_cartola_banco,
+            comprobante_banco_ref=payload.comprobante_banco_ref,
+            observaciones=payload.observaciones or "",
+            filas_cod47=payload.filas_cod47,
+            usuario=usuario,
+            ip_origen=ip_origen,
+            mapa_esperado_previo=mapa_esperado_borrador,
+            accion_audit="CONFIRMAR_CONCILIACION_COD47",
+        )
 
     @classmethod
     async def listar_conciliaciones(
@@ -134,6 +439,82 @@ class ConciliacionService:
         ip_origen: str = "127.0.0.1",
     ) -> ConciliacionPlanillaDetalleOut:
         """Cruza la planilla RRHH (Cód. 47) contra el padrón de socios activos y el depósito BancoEstado."""
+        ya_confirmada = await db.scalar(
+            select(ConciliacionPlanilla).where(
+                ConciliacionPlanilla.periodo == payload.periodo,
+                ConciliacionPlanilla.estado != "EN_REVISION",
+            )
+        )
+        if ya_confirmada:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"El período {payload.periodo} ya fue conciliado en {ya_confirmada.codigo}. "
+                    "No se permiten conciliaciones duplicadas para un mismo período mensual."
+                ),
+            )
+
+        correlativo = (
+            await db.scalar(
+                select(func.count(ConciliacionPlanilla.id)).where(
+                    ConciliacionPlanilla.periodo == payload.periodo
+                )
+            )
+            or 0
+        ) + 1
+        periodo_compact = payload.periodo.replace("-", "")
+        codigo = f"CON-{periodo_compact}-{correlativo:03d}"
+        while await db.scalar(select(ConciliacionPlanilla.id).where(ConciliacionPlanilla.codigo == codigo)):
+            correlativo += 1
+            codigo = f"CON-{periodo_compact}-{correlativo:03d}"
+
+        conciliacion = ConciliacionPlanilla(
+            codigo=codigo,
+            periodo=payload.periodo,
+            archivo_rrhh_nombre=payload.archivo_rrhh_nombre.strip() or "planilla_cod47.csv",
+            monto_declarado_rrhh=0,
+            monto_cartola_banco=int(payload.monto_cartola_banco),
+            diferencia_clp=0,
+            comprobante_banco_ref=payload.comprobante_banco_ref.strip(),
+            observaciones=(payload.observaciones or "").strip(),
+            registrado_por_id=usuario.id,
+            registrado_por_nombre=usuario.nombre_completo,
+            estado="EN_REVISION",
+        )
+        db.add(conciliacion)
+        await db.flush()
+
+        return await cls._aplicar_cruce_y_confirmar(
+            db=db,
+            conciliacion=conciliacion,
+            periodo=payload.periodo,
+            archivo_rrhh_nombre=payload.archivo_rrhh_nombre,
+            monto_cartola_banco=payload.monto_cartola_banco,
+            comprobante_banco_ref=payload.comprobante_banco_ref,
+            observaciones=payload.observaciones or "",
+            filas_cod47=payload.filas_cod47,
+            usuario=usuario,
+            ip_origen=ip_origen,
+            mapa_esperado_previo=None,
+            accion_audit="CONCILIAR_PLANILLA_COD47",
+        )
+
+    @classmethod
+    async def _aplicar_cruce_y_confirmar(
+        cls,
+        db: AsyncSession,
+        conciliacion: ConciliacionPlanilla,
+        periodo: str,
+        archivo_rrhh_nombre: str,
+        monto_cartola_banco: int,
+        comprobante_banco_ref: str,
+        observaciones: str,
+        filas_cod47: List,
+        usuario: User,
+        ip_origen: str,
+        mapa_esperado_previo: Optional[Dict[str, int]],
+        accion_audit: str,
+    ) -> ConciliacionPlanillaDetalleOut:
         socios_activos = (
             await db.scalars(
                 select(User).where(
@@ -144,10 +525,9 @@ class ConciliacionService:
         ).all()
         mapa_socios: Dict[str, User] = {_normalizar_rut(s.rut): s for s in socios_activos}
 
-        # Indexar filas cargadas desde RRHH por RUN normalizado
         mapa_filas: Dict[str, Dict] = {}
         monto_declarado_rrhh = 0
-        for fila in payload.filas_cod47:
+        for fila in filas_cod47:
             rut_norm = _normalizar_rut(fila.rut)
             if not rut_norm:
                 continue
@@ -163,66 +543,61 @@ class ConciliacionService:
                     "observacion": (fila.observacion or "").strip(),
                 }
 
-        correlativo = (
-            await db.scalar(
-                select(func.count(ConciliacionPlanilla.id)).where(
-                    ConciliacionPlanilla.periodo == payload.periodo
-                )
-            )
-            or 0
-        ) + 1
-        periodo_compact = payload.periodo.replace("-", "")
-        codigo = f"CON-{periodo_compact}-{correlativo:03d}"
-
-        diferencia_clp = int(payload.monto_cartola_banco) - int(monto_declarado_rrhh)
-
-        conciliacion = ConciliacionPlanilla(
-            codigo=codigo,
-            periodo=payload.periodo,
-            archivo_rrhh_nombre=payload.archivo_rrhh_nombre.strip() or "planilla_cod47.csv",
-            monto_declarado_rrhh=monto_declarado_rrhh,
-            monto_cartola_banco=int(payload.monto_cartola_banco),
-            diferencia_clp=diferencia_clp,
-            comprobante_banco_ref=payload.comprobante_banco_ref.strip(),
-            observaciones=(payload.observaciones or "").strip(),
-            registrado_por_id=usuario.id,
-            registrado_por_nombre=usuario.nombre_completo,
-        )
-        db.add(conciliacion)
-        await db.flush()
+        diferencia_clp = int(monto_cartola_banco) - int(monto_declarado_rrhh)
+        conciliacion.archivo_rrhh_nombre = archivo_rrhh_nombre.strip() or conciliacion.archivo_rrhh_nombre
+        conciliacion.monto_declarado_rrhh = monto_declarado_rrhh
+        conciliacion.monto_cartola_banco = int(monto_cartola_banco)
+        conciliacion.diferencia_clp = diferencia_clp
+        conciliacion.comprobante_banco_ref = comprobante_banco_ref.strip()
+        if observaciones.strip():
+            conciliacion.observaciones = observaciones.strip()
+        if conciliacion.codigo.startswith("REV-"):
+            nuevo_cod = conciliacion.codigo.replace("REV-", "CON-", 1)
+            if not await db.scalar(select(ConciliacionPlanilla.id).where(ConciliacionPlanilla.codigo == nuevo_cod)):
+                conciliacion.codigo = nuevo_cod
 
         detalles_creados: List[PagoAporteMensual] = []
         ruts_procesados = set()
         al_dia = 0
         con_brecha = 0
+        con_variacion_sueldo = 0
 
-        # 1. Evaluar todos los socios activos contra la planilla RRHH
+        # 1. Evaluar todos los socios activos contra la planilla RRHH y sincronizar su perfil
         for rut_norm, socio in mapa_socios.items():
             ruts_procesados.add(rut_norm)
+            sueldo_base = int(getattr(socio, "sueldo_base_clp", None) or 750000)
+            esperado_sistema = (
+                mapa_esperado_previo[rut_norm]
+                if (mapa_esperado_previo and rut_norm in mapa_esperado_previo)
+                else _calcular_cuota_4pct(sueldo_base)
+            )
             fila_rrhh = mapa_filas.get(rut_norm)
             if fila_rrhh:
                 descontado = int(fila_rrhh["monto_descontado"])
                 esperado = (
                     int(fila_rrhh["monto_esperado"])
-                    if fila_rrhh["monto_esperado"] is not None
-                    else descontado
+                    if (fila_rrhh["monto_esperado"] is not None and not mapa_esperado_previo)
+                    else esperado_sistema
                 )
                 diff = descontado - esperado
-                if descontado > 0 and diff >= 0:
-                    estado_fila = "AL_DIA"
-                    motivo = fila_rrhh["observacion"]
+                estado_fila, sueldo_est, cambio_det, motivo = cls._clasificar_descuento_cod47(
+                    esperado=esperado,
+                    descontado=descontado,
+                    observacion_usuario=fila_rrhh["observacion"],
+                )
+                if estado_fila == "AL_DIA":
                     al_dia += 1
+                elif estado_fila == "VARIACION_SUELDO":
+                    al_dia += 1
+                    con_variacion_sueldo += 1
                 else:
-                    estado_fila = "BRECHA"
-                    motivo = (
-                        fila_rrhh["observacion"]
-                        or "Descuento inferior al 4% esperado o en cero (posible licencia/permiso)."
-                    )
                     con_brecha += 1
             else:
-                esperado = 0
+                esperado = esperado_sistema
                 descontado = 0
-                diff = 0
+                diff = -esperado
+                sueldo_est = None
+                cambio_det = True
                 estado_fila = "BRECHA"
                 motivo = "Socio activo no figura con descuento Cód. 47 en la planilla RRHH."
                 con_brecha += 1
@@ -232,17 +607,21 @@ class ConciliacionService:
                 socio_id=socio.id,
                 socio_rut=socio.rut,
                 socio_nombre=socio.nombre_completo,
-                periodo=payload.periodo,
+                periodo=periodo,
+                sueldo_base_registrado=sueldo_base,
+                sueldo_base_estimado_rrhh=sueldo_est,
                 monto_esperado=esperado,
                 monto_descontado_cod47=descontado,
                 diferencia=diff,
+                cambio_detectado=cambio_det,
+                antiguedad_aplicada=False,
                 estado=estado_fila,
                 motivo_brecha=motivo,
             )
             db.add(det)
             detalles_creados.append(det)
 
-        # 2. Incluir filas de RRHH cuyos RUN no estaban en el padrón de socios (para visibilidad contable)
+        # 2. Incluir filas de RRHH cuyos RUN no estaban en el padrón de socios (visibilidad contable)
         for rut_norm, fila_rrhh in mapa_filas.items():
             if rut_norm in ruts_procesados:
                 continue
@@ -257,10 +636,14 @@ class ConciliacionService:
                 socio_id=None,
                 socio_rut=fila_rrhh["rut_raw"],
                 socio_nombre=fila_rrhh["nombre"] or "Funcionario sin ficha activa",
-                periodo=payload.periodo,
+                periodo=periodo,
+                sueldo_base_registrado=_estimar_sueldo_desde_cuota(esperado),
+                sueldo_base_estimado_rrhh=None,
                 monto_esperado=esperado,
                 monto_descontado_cod47=descontado,
                 diferencia=descontado - esperado,
+                cambio_detectado=True,
+                antiguedad_aplicada=False,
                 estado="BRECHA",
                 motivo_brecha="RUN descontado por RRHH pero sin ficha de socio activo en Bienestar.",
             )
@@ -274,6 +657,14 @@ class ConciliacionService:
         conciliacion.estado = (
             "CUADRADA" if (diferencia_clp == 0 and con_brecha == 0) else "CON_DIFERENCIA"
         )
+        await db.flush()
+
+        # 3. Sincronizar perfil de cada socio (meses_antiguedad + estado_previsional) con la conciliación ya confirmada
+        for det in detalles_creados:
+            if det.socio_id is not None:
+                socio_obj = mapa_socios.get(_normalizar_rut(det.socio_rut))
+                if socio_obj is not None:
+                    await cls._sincronizar_perfil_socio_post_aporte(db, socio_obj, det)
 
         db.add(
             AuditLog(
@@ -282,13 +673,13 @@ class ConciliacionService:
                 usuario_rut=usuario.rut,
                 usuario_rol=usuario.rol.value if hasattr(usuario.rol, "value") else str(usuario.rol),
                 modulo="FINANZAS",
-                accion="CONCILIAR_PLANILLA_COD47",
+                accion=accion_audit,
                 recurso_tipo="ConciliacionPlanilla",
-                recurso_id=codigo,
+                recurso_id=conciliacion.codigo,
                 detalles=(
-                    f"Conciliación {codigo} período {payload.periodo}: RRHH ${monto_declarado_rrhh:,.0f} vs "
-                    f"BancoEstado ${payload.monto_cartola_banco:,.0f} (dif ${diferencia_clp:,.0f}). "
-                    f"Al día: {al_dia}, Brechas: {con_brecha}."
+                    f"Conciliación {conciliacion.codigo} período {periodo}: RRHH ${monto_declarado_rrhh:,.0f} vs "
+                    f"BancoEstado ${monto_cartola_banco:,.0f} (dif ${diferencia_clp:,.0f}). "
+                    f"Al día: {al_dia} (variaciones salariales detectadas: {con_variacion_sueldo}), Brechas: {con_brecha}."
                 ),
                 ip_origen=ip_origen,
             )
@@ -302,6 +693,139 @@ class ConciliacionService:
         return ConciliacionPlanillaDetalleOut(
             **base.model_dump(),
             detalles=[_detalle_to_out(d) for d in detalles_creados],
+        )
+
+    @classmethod
+    async def actualizar_sueldo_desde_aporte(
+        cls,
+        db: AsyncSession,
+        aporte_id: int,
+        payload: ActualizarSueldoDesdeAporteIn,
+        usuario: User,
+        ip_origen: str = "127.0.0.1",
+    ) -> PagoAporteMensualOut:
+        """Actualiza el `sueldo_base_clp` del socio cuando la planilla RRHH detecta un aumento salarial."""
+        aporte = await db.scalar(
+            select(PagoAporteMensual).where(PagoAporteMensual.id == aporte_id)
+        )
+        if not aporte or not aporte.socio_id:
+            raise HTTPException(status_code=404, detail="Aporte o socio asociado no encontrado.")
+
+        socio = await db.scalar(select(User).where(User.id == aporte.socio_id))
+        if not socio:
+            raise HTTPException(status_code=404, detail="Perfil de socio no encontrado.")
+
+        sueldo_anterior = int(getattr(socio, "sueldo_base_clp", None) or 750000)
+        nuevo_sueldo = int(payload.nuevo_sueldo_base_clp)
+        socio.sueldo_base_clp = nuevo_sueldo
+        db.add(socio)
+
+        nueva_cuota_esperada = _calcular_cuota_4pct(nuevo_sueldo)
+        aporte.sueldo_base_registrado = nuevo_sueldo
+        aporte.monto_esperado = nueva_cuota_esperada
+        aporte.diferencia = aporte.monto_descontado_cod47 - nueva_cuota_esperada
+        if aporte.estado == "VARIACION_SUELDO" and abs(aporte.diferencia) <= 50:
+            aporte.estado = "AL_DIA"
+        aporte.motivo_brecha = (
+            payload.observacion.strip()
+            if (payload.observacion and payload.observacion.strip())
+            else f"Sueldo base actualizado de ${sueldo_anterior:,.0f} a ${nuevo_sueldo:,.0f} CLP por validación RRHH."
+        )
+        aporte.regularizado_por_nombre = usuario.nombre_completo
+        aporte.regularizado_at = datetime.now(timezone.utc)
+
+        db.add(
+            AuditLog(
+                usuario_id=usuario.id,
+                usuario_nombre=usuario.nombre_completo,
+                usuario_rut=usuario.rut,
+                usuario_rol=usuario.rol.value if hasattr(usuario.rol, "value") else str(usuario.rol),
+                modulo="FINANZAS",
+                accion="ACTUALIZAR_SUELDO_BASE_DESDE_COD47",
+                recurso_tipo="User",
+                recurso_id=str(socio.id),
+                detalles=(
+                    f"Sueldo base de {socio.nombre_completo} ({socio.rut}) actualizado de "
+                    f"${sueldo_anterior:,.0f} a ${nuevo_sueldo:,.0f} CLP (cuota 4%: ${nueva_cuota_esperada:,.0f}) "
+                    f"desde conciliación período {aporte.periodo}."
+                ),
+                ip_origen=ip_origen,
+            )
+        )
+        await db.commit()
+        await db.refresh(aporte)
+        return _detalle_to_out(aporte)
+
+    @classmethod
+    async def obtener_historial_4pct_socio(
+        cls, db: AsyncSession, socio_id: int
+    ) -> HistorialAporteSocioOut:
+        """Devuelve la cartola consolidada de cotizaciones 4% y progreso de carencia de un socio."""
+        socio = await db.scalar(select(User).where(User.id == socio_id))
+        if not socio:
+            raise HTTPException(status_code=404, detail="Socio no encontrado.")
+
+        rows = (
+            await db.execute(
+                select(PagoAporteMensual, ConciliacionPlanilla.codigo)
+                .join(ConciliacionPlanilla, PagoAporteMensual.conciliacion_id == ConciliacionPlanilla.id)
+                .where(
+                    PagoAporteMensual.socio_id == socio.id,
+                    ConciliacionPlanilla.estado != "EN_REVISION",
+                )
+                .order_by(PagoAporteMensual.periodo.desc(), PagoAporteMensual.created_at.desc())
+            )
+        ).all()
+
+        historial: List[HistorialAporteSocioItemOut] = []
+        cuotas_ok = 0
+        cuotas_brecha = 0
+        total_aportado = 0
+        for det, conc_codigo in rows:
+            if det.estado in cls.ESTADOS_ACREDITAN_MES:
+                cuotas_ok += 1
+            elif det.estado == "BRECHA":
+                cuotas_brecha += 1
+            total_aportado += int(det.monto_descontado_cod47 or 0)
+            historial.append(
+                HistorialAporteSocioItemOut(
+                    id=det.id,
+                    conciliacion_id=det.conciliacion_id,
+                    conciliacion_codigo=conc_codigo,
+                    periodo=det.periodo,
+                    sueldo_base_registrado=int(getattr(det, "sueldo_base_registrado", 750000) or 750000),
+                    sueldo_base_estimado_rrhh=getattr(det, "sueldo_base_estimado_rrhh", None),
+                    monto_esperado=det.monto_esperado,
+                    monto_descontado_cod47=det.monto_descontado_cod47,
+                    diferencia=det.diferencia,
+                    estado=det.estado,
+                    cambio_detectado=bool(getattr(det, "cambio_detectado", False)),
+                    antiguedad_aplicada=bool(getattr(det, "antiguedad_aplicada", False)),
+                    motivo_brecha=det.motivo_brecha or "",
+                    regularizado_por_nombre=det.regularizado_por_nombre,
+                    fecha_registro=det.created_at,
+                )
+            )
+
+        sueldo_base = int(getattr(socio, "sueldo_base_clp", None) or 750000)
+        meses = int(socio.meses_antiguedad or 0)
+        carencia_req = int(settings.AFILIACION_MESES_CARENCIA or 6)
+        return HistorialAporteSocioOut(
+            socio_id=socio.id,
+            socio_nombre=socio.nombre_completo,
+            socio_rut=socio.rut,
+            grado=getattr(socio, "grado", None) or "Grado 15",
+            sueldo_base_clp=sueldo_base,
+            cuota_4pct_esperada=_calcular_cuota_4pct(sueldo_base),
+            meses_antiguedad=meses,
+            antiguedad_texto=socio.antiguedad or _formatear_antiguedad(meses),
+            meses_carencia_requeridos=carencia_req,
+            habilitado_beneficios=meses >= carencia_req,
+            estado_previsional=socio.estado_previsional or "Al día",
+            cuotas_al_dia_count=cuotas_ok,
+            cuotas_con_brecha_count=cuotas_brecha,
+            total_aportado_clp=total_aportado,
+            historial=historial,
         )
 
     @classmethod
@@ -326,6 +850,12 @@ class ConciliacionService:
             aporte.diferencia = aporte.monto_descontado_cod47 - aporte.monto_esperado
         aporte.regularizado_por_nombre = usuario.nombre_completo
         aporte.regularizado_at = datetime.now(timezone.utc)
+
+        # Sincronizar perfil del socio (suma el mes regularizado idempotente y actualiza estado_previsional)
+        if aporte.socio_id is not None:
+            socio_obj = await db.scalar(select(User).where(User.id == aporte.socio_id))
+            if socio_obj is not None:
+                await cls._sincronizar_perfil_socio_post_aporte(db, socio_obj, aporte)
 
         # Actualizar contadores de la conciliación padre
         conc = await db.scalar(

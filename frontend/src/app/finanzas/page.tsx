@@ -9,12 +9,14 @@ import { fetchFromApi } from '@/lib/api';
 import { NominaResponse } from '@/types';
 import AporteMunicipalUtmPanel from '@/components/finanzas/AporteMunicipalUtmPanel';
 import ConciliacionBancariaPanel from '@/components/finanzas/ConciliacionBancariaPanel';
+import { HistorialCuotas4PctModal } from '@/components/finanzas/HistorialCuotas4PctModal';
 import TesoreriaDashboard from '@/components/finanzas/TesoreriaDashboard';
 import {
   AporteMunicipalUtm,
   EstadoFinanciero,
   Padron31Dic,
   SimulacionUtmDraft,
+  formatClp,
 } from '@/components/finanzas/types';
 
 type TabFinanzas = 'dashboard' | 'utm' | 'conciliacion' | 'nomina';
@@ -139,6 +141,7 @@ export default function FinanzasPage() {
   const [cargandoDatos, setCargandoDatos] = useState(false);
   const [filtroSocio, setFiltroSocio] = useState('');
   const [draftRegistroUtm, setDraftRegistroUtm] = useState<SimulacionUtmDraft | null>(null);
+  const [socioHistorialId, setSocioHistorialId] = useState<number | null>(null);
 
   const puedeRegistrarUtm = ROLES_REGISTRO_UTM.has(String(user?.rol || '').toUpperCase());
 
@@ -367,9 +370,20 @@ export default function FinanzasPage() {
                       </div>
                       <p className="font-medium text-slate-900">{s.nombreCompleto}</p>
                       <div className="flex items-center justify-between text-slate-500 pt-1">
-                        <span>Grado {s.grado} • <span className="capitalize">{s.calidadContractual}</span></span>
-                        <span className="font-semibold text-[#166534] tabular-nums">Carencia: {s.finCarencia}</span>
+                        <span>
+                          {s.grado} • Cuota 4%: <strong className="text-slate-800">{formatClp(s.cuotaEsperadaClp || 30000)}</strong>
+                        </span>
+                        <span className="font-semibold text-[#166534] tabular-nums">{s.estadoPrevisional || 'Al día'}</span>
                       </div>
+                      {s.socioId && (
+                        <button
+                          type="button"
+                          onClick={() => setSocioHistorialId(s.socioId || null)}
+                          className="mt-1 px-3 py-1 rounded-lg bg-sky-50 text-[#006799] border border-sky-200 font-semibold text-[11px] cursor-pointer"
+                        >
+                          Ver Historial 4%
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -379,11 +393,11 @@ export default function FinanzasPage() {
                   <table className="w-full table-fixed text-left text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-slate-100 bg-slate-50/80 text-slate-600 font-semibold">
-                        <th className="w-[17%] py-3 px-4">Folio y RUN</th>
-                        <th className="w-[27%] py-3 px-4">Funcionario Municipal</th>
-                        <th className="w-[22%] py-3 px-4">Escala y Retención</th>
-                        <th className="w-[17%] py-3 px-4">Sesión y Acta</th>
-                        <th className="w-[17%] py-3 px-4 text-right">Fin Carencia (6m)</th>
+                        <th className="w-[16%] py-3 px-4">Folio y RUN</th>
+                        <th className="w-[24%] py-3 px-4">Funcionario Municipal</th>
+                        <th className="w-[23%] py-3 px-4">Sueldo Base y Cuota 4%</th>
+                        <th className="w-[20%] py-3 px-4">Carencia y Estado</th>
+                        <th className="w-[17%] py-3 px-4 text-right">Historial 4%</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
@@ -398,26 +412,43 @@ export default function FinanzasPage() {
                               {s.nombreCompleto}
                             </div>
                             <div className="text-slate-500 font-normal truncate mt-0.5">
-                              Cargas acreditadas: <span className="tabular-nums font-medium">{s.cargasLegales}</span>
+                              {s.grado} • Cargas: <span className="tabular-nums font-medium">{s.cargasLegales}</span>
                             </div>
                           </td>
                           <td className="py-3 px-4 align-middle">
-                            <div className="text-slate-800 font-medium tabular-nums truncate">
-                              Grado {s.grado} • <span className="capitalize">{s.calidadContractual}</span>
+                            <div className="text-slate-800 font-semibold tabular-nums truncate">
+                              Cuota 4%: {formatClp(s.cuotaEsperadaClp || 30000)}
                             </div>
-                            <div className="mt-1">
-                              <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-medium bg-sky-50 text-[#006799] border border-sky-200/80 tabular-nums">
-                                Descuento {s.porcentajeRetencion}% Base
-                              </span>
+                            <div className="text-slate-500 font-normal tabular-nums truncate mt-0.5">
+                              Base: {formatClp(s.sueldoBaseClp || 750000)}
                             </div>
                           </td>
                           <td className="py-3 px-4 align-middle tabular-nums">
-                            <div className="font-medium text-slate-800 truncate">{s.fechaSesionAprobacion}</div>
-                            <div className="text-slate-500 font-normal truncate mt-0.5">{s.numeroActa || 'Acta Ordinaria'}</div>
+                            <div className="font-medium text-slate-800 truncate">
+                              {s.mesesAntiguedad !== undefined ? `${s.mesesAntiguedad} meses` : s.finCarencia}
+                            </div>
+                            <span
+                              className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                (s.estadoPrevisional || 'Al día').toLowerCase().includes('brecha')
+                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  : 'bg-emerald-50 text-[#166534] border border-emerald-200'
+                              }`}
+                            >
+                              {s.estadoPrevisional || 'Al día'}
+                            </span>
                           </td>
-                          <td className="py-3 px-4 text-right align-middle tabular-nums">
-                            <div className="font-semibold text-[#166534] truncate">{s.finCarencia}</div>
-                            <div className="text-slate-400 font-normal truncate mt-0.5">Habilitación salud</div>
+                          <td className="py-3 px-4 text-right align-middle">
+                            {s.socioId ? (
+                              <button
+                                type="button"
+                                onClick={() => setSocioHistorialId(s.socioId || null)}
+                                className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-[#006799] bg-sky-50 hover:bg-sky-100 border border-sky-200 transition cursor-pointer"
+                              >
+                                Ver Cartola
+                              </button>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -429,6 +460,12 @@ export default function FinanzasPage() {
           </div>
         </div>
       )}
+
+      <HistorialCuotas4PctModal
+        socioId={socioHistorialId}
+        token={token}
+        onClose={() => setSocioHistorialId(null)}
+      />
     </div>
   );
 }

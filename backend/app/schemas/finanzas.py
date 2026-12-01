@@ -75,6 +75,24 @@ class ConciliacionPlanillaIn(BaseModel):
     filas_cod47: List[FilaCod47In] = Field(..., min_length=1)
 
 
+class BorradorConciliacionIn(BaseModel):
+    periodo: str = Field(..., min_length=7, max_length=7, description="YYYY-MM")
+    observaciones: Optional[str] = Field(default="", max_length=1000)
+
+
+class ConfirmarBorradorIn(BaseModel):
+    archivo_rrhh_nombre: str = Field(default="planilla_cod47_validada.csv", max_length=200)
+    monto_cartola_banco: int = Field(..., ge=0)
+    comprobante_banco_ref: str = Field(..., min_length=2, max_length=100)
+    observaciones: Optional[str] = Field(default="", max_length=1000)
+    filas_cod47: List[FilaCod47In] = Field(..., min_length=1)
+
+
+class ActualizarSueldoDesdeAporteIn(BaseModel):
+    nuevo_sueldo_base_clp: int = Field(..., ge=200000, le=20000000)
+    observacion: Optional[str] = Field(default="", max_length=500)
+
+
 class PagoAporteMensualOut(BaseModel):
     id: int
     conciliacion_id: int
@@ -85,10 +103,50 @@ class PagoAporteMensualOut(BaseModel):
     monto_esperado: int
     monto_descontado_cod47: int
     diferencia: int
+    sueldo_base_registrado: int = 750000
+    sueldo_base_estimado_rrhh: Optional[int] = None
+    cambio_detectado: bool = False
+    antiguedad_aplicada: bool = False
     estado: str
     motivo_brecha: str = ""
     regularizado_por_nombre: Optional[str] = None
     regularizado_at: Optional[datetime] = None
+
+
+class HistorialAporteSocioItemOut(BaseModel):
+    id: int
+    conciliacion_id: int
+    conciliacion_codigo: str
+    periodo: str
+    sueldo_base_registrado: int
+    sueldo_base_estimado_rrhh: Optional[int] = None
+    monto_esperado: int
+    monto_descontado_cod47: int
+    diferencia: int
+    estado: str
+    cambio_detectado: bool = False
+    antiguedad_aplicada: bool = False
+    motivo_brecha: str = ""
+    regularizado_por_nombre: Optional[str] = None
+    fecha_registro: datetime
+
+
+class HistorialAporteSocioOut(BaseModel):
+    socio_id: int
+    socio_nombre: str
+    socio_rut: str
+    grado: str
+    sueldo_base_clp: int
+    cuota_4pct_esperada: int
+    meses_antiguedad: int
+    antiguedad_texto: str
+    meses_carencia_requeridos: int = 6
+    habilitado_beneficios: bool
+    estado_previsional: str
+    cuotas_al_dia_count: int
+    cuotas_con_brecha_count: int
+    total_aportado_clp: int
+    historial: List[HistorialAporteSocioItemOut] = []
 
 
 class ConciliacionPlanillaOut(BaseModel):
