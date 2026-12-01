@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { fetchFromApi } from '@/lib/api';
-import { ModalTrabajaConNosotros } from '@/components/talento/ModalTrabajaConNosotros';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -79,6 +78,7 @@ export const navigationItems: NavItem[] = [
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
       </svg>
     ),
+    adminOnly: true,
   },
   {
     name: 'Control Financiero',
@@ -218,11 +218,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const [afiliacionCount, setAfiliacionCount] = useState<number | null>(null);
   const [reembolsosCount, setReembolsosCount] = useState<number | null>(null);
   const [beneficiosCount, setBeneficiosCount] = useState<number | null>(null);
-  const [trabajaOpen, setTrabajaOpen] = useState(false);
 
   const esAdminOSuper = isAdminView && (user?.rol === 'admin' || user?.rol === 'superusuario' || Boolean(user?.isSuperuser));
   const esDirectiva = isAdminView && Boolean(user && (user.isSuperuser || ROLES_DIRECTIVA.includes(user.rol)));
-  const esSocioNormal = Boolean(user && !user.isSuperuser && user.rol === 'socio');
   const puedeAccederModuloAdmin =
     isAdminView &&
     Boolean(user && (user.isSuperuser || user.rol === 'superusuario' || user.puedeAccederAdmin));
@@ -401,27 +399,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           >
             bienestar@mperalillo.cl
           </a>
-          {esSocioNormal && (
-            <div className="mt-2.5 pt-2 border-t border-slate-200/70">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  setTrabajaOpen(true);
-                }}
-                className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-600 hover:text-[#006799] transition-colors cursor-pointer"
-              >
-                <span>Trabaja con nosotros</span>
-                <span>→</span>
-              </button>
-            </div>
-          )}
         </div>
       </aside>
-
-      {esSocioNormal && (
-        <ModalTrabajaConNosotros isOpen={trabajaOpen} onClose={() => setTrabajaOpen(false)} />
-      )}
     </>
   );
 };
