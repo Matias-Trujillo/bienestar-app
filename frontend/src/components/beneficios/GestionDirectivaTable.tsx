@@ -117,7 +117,7 @@ export const GestionDirectivaTable: React.FC<GestionDirectivaTableProps> = ({
                         onVerDocumento({
                           titulo: `${sol.titulo_bono} - ${sol.socio_nombre}`,
                           tipo: sol.documento_tipo,
-                          num: sol.decreto_numero || undefined,
+                          num: sol.documento_nombre || sol.decreto_numero || undefined,
                           url: sol.documento_url || undefined,
                           detalle: sol.motivo || undefined,
                         })
@@ -238,7 +238,7 @@ export const GestionDirectivaTable: React.FC<GestionDirectivaTableProps> = ({
                         onVerDocumento({
                           titulo: `${sol.titulo_bono} - ${sol.socio_nombre}`,
                           tipo: sol.documento_tipo,
-                          num: sol.decreto_numero || undefined,
+                          num: sol.documento_nombre || sol.decreto_numero || undefined,
                           url: sol.documento_url || undefined,
                           detalle: sol.motivo || undefined,
                         });

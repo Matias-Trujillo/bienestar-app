@@ -10,9 +10,10 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { fetchFromApi } from '@/lib/api';
+import { fetchFromApi, subirArchivoApi } from '@/lib/api';
 import { formatCurrency, getErrorMessage } from '@/lib/utils';
 import { BonoCatalogoItem, CatalogoBeneficios, SolicitudBeneficio } from '@/types';
+import { DocumentoBeneficioUpload } from './DocumentoBeneficioUpload';
 
 interface SocioAsistenciaBeneficio {
   id: number;
@@ -51,7 +52,7 @@ export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
   // Campos del formulario asistido
   const [motivo, setMotivo] = useState('');
   const [documentoTipo, setDocumentoTipo] = useState('');
-  const [documentoNombre, setDocumentoNombre] = useState('');
+  const [archivoAdjunto, setArchivoAdjunto] = useState<File | null>(null);
   const [decretoNumero, setDecretoNumero] = useState('');
   const [decretoFecha, setDecretoFecha] = useState('');
   const [diasHabiles, setDiasHabiles] = useState<number>(15);
@@ -117,7 +118,7 @@ export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
     setBonoSeleccionado(null);
     setMotivo('');
     setDocumentoTipo('');
-    setDocumentoNombre('');
+    setArchivoAdjunto(null);
     setDecretoNumero('');
     setDecretoFecha('');
     setDiasHabiles(15);
@@ -147,6 +148,11 @@ export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
       return;
     }
 
+    if (!archivoAdjunto) {
+      setErrorForm('Debe adjuntar el documento digitalizado de respaldo (PDF, JPG, PNG o WebP).');
+      return;
+    }
+
     setEnviando(true);
     try {
       const res = await fetchFromApi<SolicitudBeneficio>('/beneficios/postular', {
@@ -161,7 +167,7 @@ export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
           modo_asistido: true,
           motivo: motivo.trim() || `Postulación asistida a ${bonoSeleccionado.nombre}`,
           documento_tipo: documentoTipo.trim() || bonoSeleccionado.documentacion_requerida,
-          documento_nombre: documentoNombre.trim() || undefined,
+          documento_nombre: archivoAdjunto.name,
           decreto_numero: bonoSeleccionado.id === 'vacaciones' ? decretoNumero.trim() || undefined : undefined,
           decreto_fecha: bonoSeleccionado.id === 'vacaciones' ? decretoFecha || undefined : undefined,
           dias_habiles_feriado: bonoSeleccionado.id === 'vacaciones' ? Number(diasHabiles) : undefined,
@@ -176,9 +182,16 @@ export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
         }),
       });
 
-      setCreada(res);
+      const fd = new FormData();
+      fd.append('archivo', archivoAdjunto);
+      const resConDoc = await subirArchivoApi<SolicitudBeneficio>(
+        `/beneficios/solicitudes/${res.id}/documento`,
+        fd
+      );
+
+      setCreada(resConDoc);
       limpiarFormulario();
-      onPostulacionCreada(res);
+      onPostulacionCreada(resConDoc);
     } catch (err: unknown) {
       setErrorForm(getErrorMessage(err) || 'No se pudo registrar la postulación asistida.');
     } finally {
@@ -573,33 +586,27 @@ export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">
-                          Tipo de Documento Presentado *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={documentoTipo}
-                          onChange={(e) => setDocumentoTipo(e.target.value)}
-                          placeholder="Ej: Certificado de Alumno Regular"
-                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006799]/25"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">
-                          Nombre / Folio del Archivo de Respaldo
-                        </label>
-                        <input
-                          type="text"
-                          value={documentoNombre}
-                          onChange={(e) => setDocumentoNombre(e.target.value)}
-                          placeholder="Ej: Certificado_2026.pdf"
-                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006799]/25"
-                        />
-                      </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Tipo de Documento Presentado *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={documentoTipo}
+                        onChange={(e) => setDocumentoTipo(e.target.value)}
+                        placeholder="Ej: Certificado de Alumno Regular"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006799]/25"
+                      />
                     </div>
+
+                    <DocumentoBeneficioUpload
+                      titulo="Archivo de Respaldo Digitalizado"
+                      archivo={archivoAdjunto}
+                      onChange={setArchivoAdjunto}
+                      requerido
+                      ayuda="Haz clic para abrir el explorador de archivos (PDF, JPG, PNG o WebP • máx. 10 MB)"
+                    />
 
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Scale } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { fetchFromApi } from '@/lib/api';
+import { fetchFromApi, subirArchivoApi } from '@/lib/api';
 import { formatCurrency, getErrorMessage } from '@/lib/utils';
 import {
   BonoCatalogoItem,
@@ -44,6 +44,7 @@ export default function BeneficiosPage() {
 
   // Modales
   const [modalPostularBono, setModalPostularBono] = useState<BonoCatalogoItem | null>(null);
+  const [archivoPostulacion, setArchivoPostulacion] = useState<File | null>(null);
   const [modalAsignacionDirecta, setModalAsignacionDirecta] = useState<boolean>(false);
   const [modalConfigBaseG15, setModalConfigBaseG15] = useState<boolean>(false);
   const [modalValidarSolicitud, setModalValidarSolicitud] = useState<SolicitudBeneficio | null>(null);
@@ -160,13 +161,17 @@ export default function BeneficiosPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
 
+    if (!archivoPostulacion) {
+      setErrorMsg('Debe adjuntar el documento de respaldo (PDF, JPG, PNG o WebP) desde su equipo.');
+      return;
+    }
+
     try {
       const payload = {
         tipo_bono: modalPostularBono.id,
         motivo: formPostulacion.motivo || `Postulación a ${modalPostularBono.nombre}`,
         documento_tipo: formPostulacion.documento_tipo || modalPostularBono.documentacion_requerida,
-        documento_nombre: formPostulacion.documento_nombre || `${modalPostularBono.id}_respaldo.pdf`,
-        documento_url: `/docs/postulaciones/${modalPostularBono.id}_${Date.now()}.pdf`,
+        documento_nombre: archivoPostulacion.name,
         decreto_numero: formPostulacion.decreto_numero || undefined,
         decreto_fecha: formPostulacion.decreto_fecha || undefined,
         dias_habiles_feriado: modalPostularBono.id === 'vacaciones' ? formPostulacion.dias_habiles_feriado : undefined,
@@ -183,8 +188,14 @@ export default function BeneficiosPage() {
         body: JSON.stringify(payload),
       });
 
-      setSuccessMsg(`¡Postulación a "${resp.titulo_bono}" ingresada con éxito! Monto calculado: ${formatCurrency(resp.monto_calculado)}.`);
+      // Subir el archivo real al servidor y vincular su URL en la base de datos
+      const formData = new FormData();
+      formData.append('archivo', archivoPostulacion);
+      await subirArchivoApi<SolicitudBeneficio>(`/beneficios/solicitudes/${resp.id}/documento`, formData);
+
+      setSuccessMsg(`¡Postulación a "${resp.titulo_bono}" ingresada con documento adjunto! Monto calculado: ${formatCurrency(resp.monto_calculado)}.`);
       setModalPostularBono(null);
+      setArchivoPostulacion(null);
       await cargarDatos();
       setActiveTab('hoja_socio');
 
@@ -595,11 +606,17 @@ export default function BeneficiosPage() {
       {/* 4. Modales Interactivos */}
       <ModalesBeneficios
         user={user}
+        token={token}
         catalogo={catalogo}
         modalPostularBono={modalPostularBono}
-        setModalPostularBono={setModalPostularBono}
+        setModalPostularBono={(bono) => {
+          setModalPostularBono(bono);
+          if (!bono) setArchivoPostulacion(null);
+        }}
         formPostulacion={formPostulacion}
         setFormPostulacion={setFormPostulacion}
+        archivoPostulacion={archivoPostulacion}
+        setArchivoPostulacion={setArchivoPostulacion}
         onPostularSubmit={handlePostular}
 
         modalAsignacionDirecta={modalAsignacionDirecta}

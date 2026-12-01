@@ -7,12 +7,15 @@ Implementa:
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File, Form
+from fastapi.responses import FileResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import bearer_scheme, get_current_user, require_roles
+from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.models import (
     User,
@@ -36,6 +39,7 @@ from app.schemas.beneficios import (
     SocioAsistenciaBeneficioOut,
 )
 from app.services.audit_service import registrar_auditoria
+from app.services.beneficio_documento_service import BeneficioDocumentoService
 from app.services.beneficios_service import BeneficiosService
 
 router = APIRouter()
@@ -241,6 +245,69 @@ async def postular_beneficio(
     solicitud = await BeneficiosService.postular_beneficio(db, user, payload)
     socio_out = await db.get(User, solicitud.socio_id) or user
     return _to_solicitud_out(solicitud, socio_out)
+
+
+async def _autenticar_para_documento(
+    token: Optional[str],
+    credentials: Optional[HTTPAuthorizationCredentials],
+    db: AsyncSession,
+) -> User:
+    raw_token = credentials.credentials if credentials else token
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No autenticado para acceder al documento.",
+        )
+    sub = decode_access_token(raw_token)
+    if not sub:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token de sesión inválido o expirado.",
+        )
+    user = await db.scalar(select(User).where(User.id == int(sub)))
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuario no encontrado o inactivo.",
+        )
+    return user
+
+
+@router.post(
+    "/solicitudes/{solicitud_id}/documento",
+    response_model=SolicitudBeneficioOut,
+    summary="Subir documento digitalizado de respaldo (PDF, JPG, PNG, WebP) para una solicitud de beneficio",
+)
+async def subir_documento_beneficio(
+    solicitud_id: int,
+    archivo: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    solicitud = await BeneficioDocumentoService.subir_documento(db, solicitud_id, archivo, user)
+    socio_out = await db.get(User, solicitud.socio_id) or user
+    return _to_solicitud_out(solicitud, socio_out)
+
+
+@router.get(
+    "/solicitudes/{solicitud_id}/documento",
+    summary="Ver o descargar el documento de respaldo adjunto de una solicitud de beneficio",
+)
+async def obtener_documento_beneficio(
+    solicitud_id: int,
+    token: Optional[str] = Query(None, description="Token JWT opcional para previsualización inline"),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+):
+    user = await _autenticar_para_documento(token, credentials, db)
+    ruta, media_type, nombre_descarga = await BeneficioDocumentoService.obtener_archivo_documento(
+        db, solicitud_id, user
+    )
+    return FileResponse(
+        path=str(ruta),
+        media_type=media_type,
+        headers={"Content-Disposition": f'inline; filename="{nombre_descarga}"'},
+    )
 
 
 @router.post("/asignacion-directa-vacaciones", response_model=SolicitudBeneficioOut, summary="HU-05 / Escenario 3: Asignación Directa Bono de Vacaciones")

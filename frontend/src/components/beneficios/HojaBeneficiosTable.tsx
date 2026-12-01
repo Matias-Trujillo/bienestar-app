@@ -128,7 +128,7 @@ export const HojaBeneficiosTable: React.FC<HojaBeneficiosTableProps> = ({
                       onVerDocumento({
                         titulo: sol.titulo_bono,
                         tipo: sol.documento_tipo,
-                        num: sol.decreto_numero || undefined,
+                        num: sol.documento_nombre || sol.decreto_numero || undefined,
                         url: sol.documento_url || undefined,
                         detalle: sol.observaciones_admin || sol.motivo || undefined,
                       })
@@ -144,7 +144,7 @@ export const HojaBeneficiosTable: React.FC<HojaBeneficiosTableProps> = ({
                       onVerDocumento({
                         titulo: `${sol.titulo_bono} - Socio: ${sol.socio_nombre}`,
                         tipo: sol.documento_tipo,
-                        num: sol.decreto_numero || undefined,
+                        num: sol.documento_nombre || sol.decreto_numero || undefined,
                         url: sol.documento_url || undefined,
                         detalle: `Monto: ${formatCurrency(sol.monto_calculado)} | Estado: ${sol.estado} | Cheque: ${sol.numero_cheque || 'Pendiente'} | Observaciones: ${sol.observaciones_admin || 'Conforme a bases.'}`,
                       })
@@ -178,7 +178,7 @@ export const HojaBeneficiosTable: React.FC<HojaBeneficiosTableProps> = ({
                       onVerDocumento({
                         titulo: `${sol.titulo_bono} - Socio: ${sol.socio_nombre}`,
                         tipo: sol.documento_tipo,
-                        num: sol.decreto_numero || undefined,
+                        num: sol.documento_nombre || sol.decreto_numero || undefined,
                         url: sol.documento_url || undefined,
                         detalle: `Monto: ${formatCurrency(sol.monto_calculado)} | Estado: ${sol.estado} | Cheque: ${sol.numero_cheque || 'Pendiente'} | Observaciones: ${sol.observaciones_admin || 'Conforme a bases.'}`,
                       })
@@ -193,7 +193,7 @@ export const HojaBeneficiosTable: React.FC<HojaBeneficiosTableProps> = ({
                           onVerDocumento({
                             titulo: `${sol.titulo_bono} - Socio: ${sol.socio_nombre}`,
                             tipo: sol.documento_tipo,
-                            num: sol.decreto_numero || undefined,
+                            num: sol.documento_nombre || sol.decreto_numero || undefined,
                             url: sol.documento_url || undefined,
                             detalle: `Monto: ${formatCurrency(sol.monto_calculado)} | Estado: ${sol.estado} | Cheque: ${sol.numero_cheque || 'Pendiente'} | Observaciones: ${sol.observaciones_admin || 'Conforme a bases.'}`,
                           });

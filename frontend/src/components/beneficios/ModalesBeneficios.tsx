@@ -14,6 +14,8 @@ import {
   SimularNominaItem,
 } from '@/types';
 import { formatCurrency } from '@/lib/utils';
+import { API_BASE_URL } from '@/lib/api';
+import { DocumentoBeneficioUpload } from './DocumentoBeneficioUpload';
 import {
   FileTextIcon,
   CheckCircleIcon,
@@ -25,11 +27,14 @@ import {
 
 interface ModalesBeneficiosProps {
   user: User | null;
+  token?: string | null;
   catalogo: CatalogoBeneficios | null;
   modalPostularBono: BonoCatalogoItem | null;
   setModalPostularBono: (b: BonoCatalogoItem | null) => void;
   formPostulacion: FormPostulacionBono;
   setFormPostulacion: React.Dispatch<React.SetStateAction<FormPostulacionBono>>;
+  archivoPostulacion: File | null;
+  setArchivoPostulacion: (file: File | null) => void;
   onPostularSubmit: (e: React.FormEvent) => void;
 
   modalAsignacionDirecta: boolean;
@@ -59,11 +64,14 @@ interface ModalesBeneficiosProps {
 
 export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
   user,
+  token,
   catalogo,
   modalPostularBono,
   setModalPostularBono,
   formPostulacion,
   setFormPostulacion,
+  archivoPostulacion,
+  setArchivoPostulacion,
   onPostularSubmit,
 
   modalAsignacionDirecta,
@@ -256,20 +264,19 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                 />
               </div>
 
-              <div className="p-4 rounded-xl border-2 border-dashed border-slate-200 hover:border-blue-500 transition text-center space-y-1">
-                <FileCheckIcon className="w-8 h-8 text-blue-500 mx-auto" />
-                <span className="font-bold text-slate-800 block text-xs">
-                  {modalPostularBono.documentacion_requerida}
-                </span>
-                <p className="text-[11px] text-slate-400">Adjuntar documento digitalizado (PDF, JPG hasta 10MB)</p>
-                <input
-                  type="text"
-                  placeholder="Nombre de archivo adjunto (ej: Certificado_RegistroCivil.pdf)"
-                  value={formPostulacion.documento_nombre}
-                  onChange={(e) => setFormPostulacion({ ...formPostulacion, documento_nombre: e.target.value })}
-                  className="w-full mt-2 px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
-                />
-              </div>
+              <DocumentoBeneficioUpload
+                titulo={modalPostularBono.documentacion_requerida || 'Documento digitalizado de respaldo'}
+                archivo={archivoPostulacion}
+                onChange={(file) => {
+                  setArchivoPostulacion(file);
+                  setFormPostulacion((prev) => ({
+                    ...prev,
+                    documento_nombre: file ? file.name : '',
+                  }));
+                }}
+                requerido
+                ayuda="Adjunta tu certificado, decreto o respaldo en PDF, JPG, PNG o WebP (máx. 10 MB)"
+              />
 
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
                 <button
@@ -564,50 +571,108 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
               </button>
             </div>
 
-            <div className="p-6 bg-slate-50 rounded-2xl border border-slate-200/90 text-slate-800 font-serif space-y-4 shadow-inner">
-              <div className="border-b border-slate-300 pb-3 flex justify-between items-start text-xs font-sans">
-                <div>
-                  <span className="font-extrabold text-slate-900 uppercase block tracking-wider text-[11px]">
-                    Ilustre Municipalidad de Peralillo
-                  </span>
-                  <span className="text-slate-500 text-[10px]">Comité de Bienestar del Personal</span>
-                </div>
-                <div className="text-right">
-                  <span className="font-mono font-bold text-slate-700 text-[11px]">
-                    {modalVisorDoc.num || 'REG-DOC-2026'}
-                  </span>
-                  <span className="text-emerald-700 font-sans block text-[10px] font-bold">✓ Firma Digital Avanzada</span>
-                </div>
-              </div>
+            {(() => {
+              const esArchivoReal = Boolean(
+                modalVisorDoc.url && modalVisorDoc.url.includes('/beneficios/solicitudes/') && modalVisorDoc.url.endsWith('/documento')
+              );
+              const urlDescarga = esArchivoReal && modalVisorDoc.url
+                ? `${API_BASE_URL}${modalVisorDoc.url.replace(/^\/api\/v1/, '')}${token ? `?token=${encodeURIComponent(token)}` : ''}`
+                : null;
+              const nombreLower = `${modalVisorDoc.titulo} ${modalVisorDoc.num || ''} ${modalVisorDoc.detalle || ''}`.toLowerCase();
+              const esImagen = /\.(jpg|jpeg|png|webp)(\b|$)/i.test(nombreLower);
 
-              <div className="space-y-2 text-xs">
-                <p className="font-bold uppercase tracking-wide text-center text-slate-900">
-                  {modalVisorDoc.tipo || 'Certificado / Decreto de Respaldo'}
-                </p>
-                <p className="text-justify text-slate-700 leading-relaxed font-sans text-xs">
-                  Por medio del presente instrumento se acredita la validez legal del antecedente presentado ante el Comité de Bienestar, dando estricto cumplimiento a las bases del estatuto municipal y a los requisitos documentales de la asignación económica.
-                </p>
-                {modalVisorDoc.detalle && (
-                  <div className="p-3 bg-white rounded-xl border border-slate-200 font-sans text-xs text-slate-700">
-                    <strong>Antecedentes:</strong> {modalVisorDoc.detalle}
+              if (urlDescarga) {
+                return (
+                  <div className="space-y-3">
+                    <div className="rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden min-h-[340px] flex items-center justify-center">
+                      {esImagen ? (
+                        <img
+                          src={urlDescarga}
+                          alt={modalVisorDoc.titulo}
+                          className="max-h-[460px] w-auto object-contain mx-auto"
+                        />
+                      ) : (
+                        <iframe
+                          src={urlDescarga}
+                          title={modalVisorDoc.titulo}
+                          className="w-full h-[460px] bg-white"
+                        />
+                      )}
+                    </div>
+                    {modalVisorDoc.detalle && (
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-700">
+                        <strong>Antecedentes:</strong> {modalVisorDoc.detalle}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <a
+                        href={urlDescarga}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#006799] bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl transition"
+                      >
+                        Abrir / Descargar Archivo Original ↗
+                      </a>
+                      <button
+                        onClick={() => setModalVisorDoc(null)}
+                        className="px-5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+                      >
+                        Cerrar Visor
+                      </button>
+                    </div>
                   </div>
-                )}
-              </div>
+                );
+              }
 
-              <div className="pt-4 border-t border-slate-200 flex justify-between items-center text-[11px] font-sans text-slate-500">
-                <span>Timbre Oficial Registrado</span>
-                <span className="font-mono">Hash: 8f4b...39e1</span>
-              </div>
-            </div>
+              return (
+                <>
+                  <div className="p-6 bg-slate-50 rounded-2xl border border-slate-200/90 text-slate-800 font-serif space-y-4 shadow-inner">
+                    <div className="border-b border-slate-300 pb-3 flex justify-between items-start text-xs font-sans">
+                      <div>
+                        <span className="font-extrabold text-slate-900 uppercase block tracking-wider text-[11px]">
+                          Ilustre Municipalidad de Peralillo
+                        </span>
+                        <span className="text-slate-500 text-[10px]">Comité de Bienestar del Personal</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-mono font-bold text-slate-700 text-[11px]">
+                          {modalVisorDoc.num || 'REG-DOC-2026'}
+                        </span>
+                        <span className="text-emerald-700 font-sans block text-[10px] font-bold">✓ Respaldo Registrado</span>
+                      </div>
+                    </div>
 
-            <div className="flex justify-end pt-2">
-              <button
-                onClick={() => setModalVisorDoc(null)}
-                className="w-full sm:w-auto px-5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition text-center"
-              >
-                Cerrar Visor
-              </button>
-            </div>
+                    <div className="space-y-2 text-xs">
+                      <p className="font-bold uppercase tracking-wide text-center text-slate-900">
+                        {modalVisorDoc.tipo || 'Certificado / Decreto de Respaldo'}
+                      </p>
+                      <p className="text-justify text-slate-700 leading-relaxed font-sans text-xs">
+                        Por medio del presente instrumento se acredita la validez legal del antecedente presentado ante el Comité de Bienestar, dando estricto cumplimiento a las bases del estatuto municipal y a los requisitos documentales de la asignación económica.
+                      </p>
+                      {modalVisorDoc.detalle && (
+                        <div className="p-3 bg-white rounded-xl border border-slate-200 font-sans text-xs text-slate-700">
+                          <strong>Antecedentes:</strong> {modalVisorDoc.detalle}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-200 flex justify-between items-center text-[11px] font-sans text-slate-500">
+                      <span>Timbre Oficial Registrado</span>
+                      <span className="font-mono">Comité de Bienestar</span>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-2">
+                    <button
+                      onClick={() => setModalVisorDoc(null)}
+                      className="w-full sm:w-auto px-5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition text-center"
+                    >
+                      Cerrar Visor
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
