@@ -556,65 +556,127 @@ async def _ejecutar_init_db() -> None:
 
         # 6. Backfill idempotente de perfiles existentes hacia documentos_cv_talento y postulaciones_talento_historial (3FN)
         try:
-            from app.models.talento import DocumentoCvTalento, PerfilTalentoVecino, PostulacionTalentoHistorial
+            from app.models.talento import (
+                DocumentoCvTalento,
+                OfertaLaboral,
+                PerfilTalentoVecino,
+                PostulacionTalentoHistorial,
+            )
             from app.services.talento_service import calcular_sha256_bytes, _decodificar_cv_base64
 
-            perfiles_existentes = (await db.scalars(select(PerfilTalentoVecino))).all()
-            migrados_talento = 0
+            # 6.1 Sanear oferta_id huérfanos heredados antes de la FK formal (conservando oferta_titulo)
+            ofertas_validas = set((await db.scalars(select(OfertaLaboral.id))).all())
+            perfiles_existentes = list(
+                (await db.scalars(select(PerfilTalentoVecino).order_by(PerfilTalentoVecino.id.asc()))).all()
+            )
             for p in perfiles_existentes:
-                ya_historial = await db.scalar(
-                    select(PostulacionTalentoHistorial.id).where(PostulacionTalentoHistorial.folio == p.folio)
-                )
-                if ya_historial:
-                    continue
+                if p.oferta_id is not None and p.oferta_id not in ofertas_validas:
+                    p.oferta_id = None
+                    db.add(p)
 
-                doc_cv_id = None
-                if p.cv_filename and p.cv_data_base64:
-                    raw_cv = _decodificar_cv_base64(p.cv_data_base64)
-                    if raw_cv:
-                        sha = calcular_sha256_bytes(raw_cv)
-                        doc_existente = await db.scalar(
-                            select(DocumentoCvTalento).where(
-                                DocumentoCvTalento.perfil_id == p.id,
-                                DocumentoCvTalento.sha256_hash == sha,
+            # 6.2 Consolidar perfiles previos del mismo RUN en 1 perfil único + historial + documentos CV deduplicados
+            por_run: dict[str, list[PerfilTalentoVecino]] = {}
+            for p in perfiles_existentes:
+                clave_run = (p.run or "").strip().upper()
+                por_run.setdefault(clave_run, []).append(p)
+
+            migrados_talento = 0
+            for _run_clave, grupo in por_run.items():
+                canonico = grupo[0]
+                ultimo = grupo[-1]
+
+                # Si había perfiles repetidos para el mismo RUN, conservar en el canónico los datos más recientes
+                if len(grupo) > 1:
+                    canonico.nombre_completo = ultimo.nombre_completo
+                    canonico.email = ultimo.email
+                    canonico.telefono = ultimo.telefono
+                    canonico.direccion = ultimo.direccion
+                    canonico.comuna = ultimo.comuna
+                    canonico.resumen_profesional = ultimo.resumen_profesional
+                    canonico.renta_esperada_clp = ultimo.renta_esperada_clp
+                    canonico.jornada_deseada = ultimo.jornada_deseada
+                    canonico.modalidad_deseada = ultimo.modalidad_deseada
+                    canonico.posee_discapacidad_ley_21015 = ultimo.posee_discapacidad_ley_21015
+                    canonico.credencial_rnd_senadis = ultimo.credencial_rnd_senadis
+                    canonico.oferta_id = ultimo.oferta_id if ultimo.oferta_id in ofertas_validas else None
+                    canonico.oferta_titulo = ultimo.oferta_titulo
+                    if ultimo.cv_filename and ultimo.cv_data_base64:
+                        canonico.cv_filename = ultimo.cv_filename
+                        canonico.cv_content_type = ultimo.cv_content_type
+                        canonico.cv_data_base64 = ultimo.cv_data_base64
+                    db.add(canonico)
+
+                for idx_row, p in enumerate(grupo):
+                    ya_historial = await db.scalar(
+                        select(PostulacionTalentoHistorial.id).where(PostulacionTalentoHistorial.folio == p.folio)
+                    )
+                    if not ya_historial:
+                        doc_cv_id = None
+                        cv_reutilizado = False
+                        if p.cv_filename and p.cv_data_base64:
+                            raw_cv = _decodificar_cv_base64(p.cv_data_base64)
+                            if raw_cv:
+                                sha = calcular_sha256_bytes(raw_cv)
+                                doc_existente = await db.scalar(
+                                    select(DocumentoCvTalento).where(
+                                        DocumentoCvTalento.perfil_id == canonico.id,
+                                        DocumentoCvTalento.sha256_hash == sha,
+                                    )
+                                )
+                                if doc_existente:
+                                    cv_reutilizado = True
+                                else:
+                                    doc_existente = DocumentoCvTalento(
+                                        perfil_id=canonico.id,
+                                        sha256_hash=sha,
+                                        filename=p.cv_filename,
+                                        content_type=p.cv_content_type or "application/pdf",
+                                        tamano_bytes=len(raw_cv),
+                                        data_base64=p.cv_data_base64,
+                                    )
+                                    db.add(doc_existente)
+                                    await db.flush()
+                                doc_cv_id = doc_existente.id
+
+                        oferta_fk = p.oferta_id if p.oferta_id in ofertas_validas else None
+                        db.add(
+                            PostulacionTalentoHistorial(
+                                folio=p.folio,
+                                perfil_id=canonico.id,
+                                oferta_id=oferta_fk,
+                                oferta_titulo=p.oferta_titulo,
+                                documento_cv_id=doc_cv_id,
+                                tipo_evento=(
+                                    "POSTULACION_OFERTA"
+                                    if (oferta_fk or p.oferta_titulo)
+                                    else "POSTULACION_ESPONTANEA"
+                                ),
+                                estado=p.estado,
+                                cv_reutilizado=cv_reutilizado,
+                                resumen_profesional=p.resumen_profesional,
+                                renta_esperada_clp=p.renta_esperada_clp,
+                                jornada_deseada=p.jornada_deseada,
+                                modalidad_deseada=p.modalidad_deseada,
+                                ip_origen="migracion-3fn",
+                                created_at=p.created_at,
                             )
                         )
-                        if not doc_existente:
-                            doc_existente = DocumentoCvTalento(
-                                perfil_id=p.id,
-                                sha256_hash=sha,
-                                filename=p.cv_filename,
-                                content_type=p.cv_content_type or "application/pdf",
-                                tamano_bytes=len(raw_cv),
-                                data_base64=p.cv_data_base64,
-                            )
-                            db.add(doc_existente)
-                            await db.flush()
-                        doc_cv_id = doc_existente.id
+                        migrados_talento += 1
 
-                db.add(
-                    PostulacionTalentoHistorial(
-                        folio=p.folio,
-                        perfil_id=p.id,
-                        oferta_id=p.oferta_id,
-                        oferta_titulo=p.oferta_titulo,
-                        documento_cv_id=doc_cv_id,
-                        tipo_evento="POSTULACION_OFERTA" if p.oferta_id else "POSTULACION_ESPONTANEA",
-                        estado=p.estado,
-                        cv_reutilizado=False,
-                        resumen_profesional=p.resumen_profesional,
-                        renta_esperada_clp=p.renta_esperada_clp,
-                        jornada_deseada=p.jornada_deseada,
-                        modalidad_deseada=p.modalidad_deseada,
-                        ip_origen="migracion-3fn",
-                        created_at=p.created_at,
-                    )
-                )
-                migrados_talento += 1
-            if migrados_talento:
+                    # Eliminar fila duplicada del mismo RUN ya consolidada en el perfil canónico
+                    if idx_row > 0:
+                        await db.delete(p)
+
+                # Sincronizar el folio más reciente en el perfil canónico tras eliminar duplicados
+                if len(grupo) > 1:
+                    await db.flush()
+                    canonico.folio = ultimo.folio
+                    db.add(canonico)
+
+            if migrados_talento or any(len(g) > 1 for g in por_run.values()):
                 await db.commit()
                 logger.info(
-                    "Migrados %s registros históricos de talento a 3FN (documentos_cv + historial)",
+                    "Consolidados %s registros históricos de talento a 3FN (perfil único + historial + CVs)",
                     migrados_talento,
                 )
         except Exception as exc:
