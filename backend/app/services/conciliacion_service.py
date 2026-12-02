@@ -721,7 +721,8 @@ class ConciliacionService:
         db.add(socio)
 
         nueva_cuota_esperada = _calcular_cuota_4pct(nuevo_sueldo)
-        aporte.sueldo_base_registrado = nuevo_sueldo
+        # Se preserva aporte.sueldo_base_registrado como trazabilidad del sueldo previo al cambio
+        aporte.sueldo_base_estimado_rrhh = nuevo_sueldo
         aporte.monto_esperado = nueva_cuota_esperada
         aporte.diferencia = aporte.monto_descontado_cod47 - nueva_cuota_esperada
         if aporte.estado == "VARIACION_SUELDO" and abs(aporte.diferencia) <= 50:
@@ -1027,3 +1028,112 @@ class ConciliacionService:
             cheques_conciliados=conciliados,
             sin_coincidencia=sin_coincidencia,
         )
+
+    # [TEMPORAL_PRUEBAS] Quitar método antes de la entrega final del proyecto
+    @classmethod
+    async def revertir_planilla_pruebas(
+        cls,
+        db: AsyncSession,
+        planilla_id: int,
+        usuario: User,
+        ip_origen: str = "127.0.0.1",
+    ) -> Dict[str, object]:
+        """Deshace atómicamente una planilla (borrador o confirmada) restaurando antigüedad, sueldo base y caja."""
+        planilla = await db.scalar(
+            select(ConciliacionPlanilla).where(ConciliacionPlanilla.id == planilla_id)
+        )
+        if not planilla:
+            raise HTTPException(
+                status_code=404,
+                detail="Planilla de conciliación no encontrada.",
+            )
+
+        detalles = (
+            await db.scalars(
+                select(PagoAporteMensual).where(
+                    PagoAporteMensual.conciliacion_id == planilla.id
+                )
+            )
+        ).all()
+
+        codigo = planilla.codigo
+        periodo = planilla.periodo
+        estado_previo = planilla.estado
+        monto_banco_revertido = int(planilla.monto_cartola_banco or 0)
+
+        socios_afectados_ids = sorted({d.socio_id for d in detalles if d.socio_id is not None})
+        socios_map: Dict[int, User] = {}
+        if socios_afectados_ids:
+            socios_rows = (
+                await db.scalars(select(User).where(User.id.in_(socios_afectados_ids)))
+            ).all()
+            socios_map = {s.id: s for s in socios_rows}
+
+        meses_revertidos = 0
+        sueldos_restaurados = 0
+        for det in detalles:
+            socio = socios_map.get(det.socio_id) if det.socio_id is not None else None
+            if socio is not None:
+                if bool(getattr(det, "antiguedad_aplicada", False)):
+                    nuevos_meses = max(0, int(socio.meses_antiguedad or 0) - 1)
+                    socio.meses_antiguedad = nuevos_meses
+                    socio.antiguedad = _formatear_antiguedad(nuevos_meses)
+                    meses_revertidos += 1
+                sueldo_orig = int(getattr(det, "sueldo_base_registrado", 0) or 0)
+                if (
+                    bool(getattr(det, "cambio_detectado", False))
+                    and sueldo_orig > 0
+                    and int(socio.sueldo_base_clp or 0) != sueldo_orig
+                ):
+                    socio.sueldo_base_clp = sueldo_orig
+                    sueldos_restaurados += 1
+            await db.delete(det)
+
+        await db.delete(planilla)
+        await db.flush()
+
+        # Recalcular estado_previsional de los socios afectados según las brechas que permanezcan en otros períodos
+        for socio_id, socio in socios_map.items():
+            brechas_restantes = await db.scalar(
+                select(func.count(PagoAporteMensual.id))
+                .join(
+                    ConciliacionPlanilla,
+                    ConciliacionPlanilla.id == PagoAporteMensual.conciliacion_id,
+                )
+                .where(
+                    PagoAporteMensual.socio_id == socio_id,
+                    PagoAporteMensual.estado == "BRECHA",
+                    ConciliacionPlanilla.estado != "EN_REVISION",
+                )
+            ) or 0
+            socio.estado_previsional = "Con brecha" if brechas_restantes > 0 else "Al día"
+
+        db.add(
+            AuditLog(
+                usuario_id=usuario.id,
+                usuario_nombre=usuario.nombre_completo,
+                usuario_rut=usuario.rut,
+                usuario_rol=usuario.rol.value if hasattr(usuario.rol, "value") else str(usuario.rol),
+                modulo="FINANZAS",
+                accion="REVERTIR_PLANILLA_CONCILIACION_PRUEBAS",
+                recurso_tipo="ConciliacionPlanilla",
+                recurso_id=codigo,
+                detalles=(
+                    f"[TEMPORAL_PRUEBAS] Planilla {codigo} (Período {periodo}, estado {estado_previo}) revertida "
+                    f"por {usuario.nombre_completo}: depósito descontado ${monto_banco_revertido:,.0f} CLP, "
+                    f"{meses_revertidos} mes(es) de antigüedad restaurado(s), "
+                    f"{sueldos_restaurados} sueldo(s) base restaurado(s)."
+                ),
+                ip_origen=ip_origen,
+            )
+        )
+        await db.commit()
+        return {
+            "ok": True,
+            "codigo": codigo,
+            "periodo": periodo,
+            "estado_previo": estado_previo,
+            "monto_revertido_clp": monto_banco_revertido,
+            "meses_antiguedad_revertidos": meses_revertidos,
+            "sueldos_base_restaurados": sueldos_restaurados,
+        }

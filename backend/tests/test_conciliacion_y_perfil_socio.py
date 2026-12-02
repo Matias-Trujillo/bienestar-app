@@ -240,3 +240,89 @@ async def test_deteccion_aumento_salarial_y_ciclo_brecha_regularizacion(
     await db_session.refresh(socio)
     assert socio.meses_antiguedad == 4
     assert socio.estado_previsional == "Al día"
+
+
+@pytest.mark.asyncio
+async def test_revertir_planilla_pruebas_restaura_caja_meses_y_sueldo_base(
+    db_session: AsyncSession, usuario_admin: User
+) -> None:
+    """Valida que la acción temporal de pruebas deshaga completamente caja, +1 mes y sueldo base actualizado."""
+    socio = User(
+        rut="18.765.432-K",
+        email="pruebas.revert@mperalillo.cl",
+        nombre_completo="Socio Reversión Pruebas",
+        hashed_password="hash_pruebas_revert",
+        rol=UserRole.SOCIO,
+        is_active=True,
+        departamento="Finanzas",
+        meses_antiguedad=5,
+        antiguedad="5 Meses",
+        sueldo_base_clp=750000,
+        grado="Grado 15",
+        estado_previsional="Al día",
+    )
+    db_session.add(socio)
+    await db_session.commit()
+    await db_session.refresh(socio)
+
+    # 1. Generar borrador 2026-09 y confirmar con aumento salarial ($36.000 = 4% de $900.000)
+    borrador = await ConciliacionService.generar_borrador_mensual(
+        db_session, BorradorConciliacionIn(periodo="2026-09"), usuario_admin
+    )
+    confirmada = await ConciliacionService.confirmar_borrador_cod47(
+        db_session,
+        borrador.id,
+        ConfirmarBorradorIn(
+            monto_cartola_banco=36000,
+            comprobante_banco_ref="TRF-PRUEBA-REV",
+            filas_cod47=[
+                FilaCod47In(
+                    rut=socio.rut,
+                    nombre=socio.nombre_completo,
+                    monto_esperado=30000,
+                    monto_descontado=36000,
+                )
+            ],
+        ),
+        usuario_admin,
+    )
+    det = confirmada.detalles[0]
+    assert det.estado == "VARIACION_SUELDO"
+    await ConciliacionService.actualizar_sueldo_desde_aporte(
+        db_session,
+        det.id,
+        ActualizarSueldoDesdeAporteIn(nuevo_sueldo_base_clp=900000),
+        usuario_admin,
+    )
+
+    await db_session.refresh(socio)
+    assert socio.meses_antiguedad == 6
+    assert socio.sueldo_base_clp == 900000
+    estado_antes = await FinanzasService.obtener_estado_financiero(db_session, anio_fiscal=2026)
+    assert estado_antes["total_cuotas_4pct_conciliadas"] == 36000
+
+    # 2. Revertir la planilla en Modo Pruebas
+    res_rev = await ConciliacionService.revertir_planilla_pruebas(
+        db_session, confirmada.id, usuario_admin
+    )
+    assert res_rev["ok"] is True
+    assert res_rev["monto_revertido_clp"] == 36000
+    assert res_rev["meses_antiguedad_revertidos"] == 1
+    assert res_rev["sueldos_base_restaurados"] == 1
+
+    await db_session.refresh(socio)
+    assert socio.meses_antiguedad == 5
+    assert socio.antiguedad == "5 Meses"
+    assert socio.sueldo_base_clp == 750000
+    assert socio.estado_previsional == "Al día"
+
+    estado_despues = await FinanzasService.obtener_estado_financiero(db_session, anio_fiscal=2026)
+    assert estado_despues["total_cuotas_4pct_conciliadas"] == 0
+    assert estado_despues["fondo_general"] == 0
+
+    # 3. Debe permitir generar nuevamente el mismo período 2026-09 sin 409
+    re_borrador = await ConciliacionService.generar_borrador_mensual(
+        db_session, BorradorConciliacionIn(periodo="2026-09"), usuario_admin
+    )
+    assert re_borrador.estado == "EN_REVISION"
+    assert re_borrador.detalles[0].monto_esperado == 30000

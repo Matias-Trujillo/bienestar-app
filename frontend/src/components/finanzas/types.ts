@@ -27,13 +27,18 @@ export interface AporteMunicipalUtm {
 export interface EstadoFinanciero {
   periodo_fiscal: string;
   socios_activos: number;
+  socios_habilitados_salud?: number;
   socios_padron_31_dic: number;
+  socios_nuevos_post_corte?: number;
   total_aportes_utm: number;
   cantidad_aportes_utm: number;
   total_cuotas_4pct_conciliadas?: number;
   cantidad_conciliaciones_anio?: number;
   total_ingresos_reales?: number;
+  saldo_caja_neto?: number;
   fondo_general: number;
+  tope_salud_por_socio?: number;
+  cupo_salud_anual_total?: number;
   fondo_salud_disponible: number;
   total_egresos_salud: number;
   total_egresos_beneficios: number;

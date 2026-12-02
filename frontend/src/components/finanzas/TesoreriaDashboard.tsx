@@ -84,42 +84,55 @@ export default function TesoreriaDashboard({
     }
   }, [padron]);
 
-  // Métricas ejecutivas
+  // Métricas ejecutivas (separación contable estricta: Caja Real vs Cupo Anual de Salud)
+  const sociosActivos = estadoFinanciero?.socios_activos ?? 0;
+  const sociosHabilitadosSalud = estadoFinanciero?.socios_habilitados_salud ?? sociosActivos;
+  const topeSaludPorSocio = estadoFinanciero?.tope_salud_por_socio ?? 150000;
+  const cupoSaludAnualTotal =
+    estadoFinanciero?.cupo_salud_anual_total ?? sociosActivos * topeSaludPorSocio;
   const fondoGeneral = estadoFinanciero?.fondo_general || 0;
   const fondoSalud = estadoFinanciero?.fondo_salud_disponible || 0;
-  const presupuestoDisponibleTotal = fondoGeneral + fondoSalud;
 
   const egresosSalud = estadoFinanciero?.total_egresos_salud || 0;
   const egresosBeneficios = estadoFinanciero?.total_egresos_beneficios || 0;
   const egresosTotales = egresosSalud + egresosBeneficios;
 
-  const totalBasePresupuestaria = Math.max(1, presupuestoDisponibleTotal + egresosTotales);
-  const pctEjecucion = Math.min(100, Math.round((egresosTotales / totalBasePresupuestaria) * 100));
-
   const aportesUtmAnio = estadoFinanciero?.total_aportes_utm || 0;
   const cuotas4PctAnio = estadoFinanciero?.total_cuotas_4pct_conciliadas || 0;
   const ingresosRealesAnio =
     estadoFinanciero?.total_ingresos_reales ?? aportesUtmAnio + cuotas4PctAnio;
+  const saldoCajaNeto =
+    estadoFinanciero?.saldo_caja_neto ?? ingresosRealesAnio - egresosTotales;
+  const hayDeficitCaja = saldoCajaNeto < 0;
+
+  const pctEjecucion =
+    ingresosRealesAnio > 0
+      ? Math.round((egresosTotales / ingresosRealesAnio) * 100)
+      : egresosTotales > 0
+        ? 100
+        : 0;
+  const pctUsoCupoSalud =
+    cupoSaludAnualTotal > 0
+      ? Math.min(100, Math.round((egresosSalud / cupoSaludAnualTotal) * 100))
+      : 0;
+
+  const sociosPadron31Dic =
+    padron?.socios_congelados_31_dic ?? estadoFinanciero?.socios_padron_31_dic ?? 0;
+  const sociosNuevosPostCorte =
+    estadoFinanciero?.socios_nuevos_post_corte ?? Math.max(0, sociosActivos - sociosPadron31Dic);
   const metaUtmAnio = padron?.monto_estimado_clp || 0;
   const pctMetaUtm =
     metaUtmAnio > 0 ? Math.min(100, Math.round((aportesUtmAnio / metaUtmAnio) * 100)) : 0;
 
-  // Datos del Donut interactivo
+  // Datos del Donut interactivo (solo flujos homogéneos de Caja Real y Egresos del período)
   const segmentosDonut: SegmentoDonut[] = useMemo(
     () => [
       {
         id: 'general',
-        label: 'Fondo General Disponible',
+        label: 'Saldo Disponible en Caja',
         valor: fondoGeneral,
         color: '#006799',
         badgeClass: 'bg-sky-100 text-[#006799]',
-      },
-      {
-        id: 'salud',
-        label: 'Fondo Salud Disponible',
-        valor: fondoSalud,
-        color: '#16a34a',
-        badgeClass: 'bg-emerald-100 text-[#166534]',
       },
       {
         id: 'egreso_salud',
@@ -136,7 +149,7 @@ export default function TesoreriaDashboard({
         badgeClass: 'bg-rose-100 text-rose-700',
       },
     ],
-    [fondoGeneral, fondoSalud, egresosSalud, egresosBeneficios]
+    [fondoGeneral, egresosSalud, egresosBeneficios]
   );
 
   const totalDonut = useMemo(
@@ -214,18 +227,35 @@ export default function TesoreriaDashboard({
         <div className="card-modern-interactive p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="text-xs font-medium text-slate-500">Presupuesto Disponible Total</span>
-              <div className="text-xl font-extrabold text-[#0c2b45] tabular-nums mt-1">
-                {formatClp(presupuestoDisponibleTotal)}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-xs font-medium text-slate-500">Saldo Real en Caja</span>
+                {hayDeficitCaja && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                    Déficit
+                  </span>
+                )}
+              </div>
+              <div
+                className={`text-xl font-extrabold tabular-nums mt-1 ${
+                  hayDeficitCaja ? 'text-rose-700' : 'text-[#0c2b45]'
+                }`}
+              >
+                {formatClp(saldoCajaNeto)}
               </div>
             </div>
-            <div className="h-9 w-9 rounded-xl bg-sky-50 border border-sky-200/70 flex items-center justify-center text-[#006799] shrink-0">
+            <div
+              className={`h-9 w-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                hayDeficitCaja
+                  ? 'bg-rose-50 border-rose-200/70 text-rose-700'
+                  : 'bg-sky-50 border-sky-200/70 text-[#006799]'
+              }`}
+            >
               <Wallet className="h-4 w-4" />
             </div>
           </div>
           <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
-            <span>General: {formatCompactClp(fondoGeneral)}</span>
-            <span>Salud: {formatCompactClp(fondoSalud)}</span>
+            <span>Ingresos: {formatCompactClp(ingresosRealesAnio)}</span>
+            <span>Egresos: {formatCompactClp(egresosTotales)}</span>
           </div>
         </div>
 
@@ -269,33 +299,56 @@ export default function TesoreriaDashboard({
           </div>
           <div className="mt-3 pt-3 border-t border-slate-100 space-y-1.5">
             <div className="flex items-center justify-between text-[11px] tabular-nums">
-              <span className="text-slate-500">Tasa de consumo presupuestario</span>
-              <span className="font-bold text-amber-700">{pctEjecucion}%</span>
+              <span className="text-slate-500">Consumo vs ingresos reales</span>
+              <span className="font-bold text-amber-700">
+                {ingresosRealesAnio > 0
+                  ? `${pctEjecucion}%`
+                  : egresosTotales > 0
+                    ? 'Sin ingresos aún'
+                    : '0%'}
+              </span>
             </div>
             <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-amber-400 to-rose-500 transition-all duration-500"
-                style={{ width: `${pctEjecucion}%` }}
+                style={{ width: `${Math.min(100, pctEjecucion)}%` }}
               />
             </div>
           </div>
         </div>
 
-        <div className="card-modern-interactive p-5 flex flex-col justify-between">
+        <div
+          className="card-modern-interactive p-5 flex flex-col justify-between"
+          title="La Subvención Municipal (4 UTM/socio) se calcula sobre el padrón congelado al 31 de diciembre del año anterior (Ley N° 19.754). Los socios ingresados durante el año en curso cotizan 4% hoy y se incorporan al padrón UTM del próximo año."
+        >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="text-xs font-medium text-slate-500">Padrón Congelado (31-dic)</span>
+              <span className="text-xs font-medium text-slate-500">
+                Padrón UTM (al {padron?.fecha_corte || `${anioActual - 1}-12-31`})
+              </span>
               <div className="text-xl font-extrabold text-[#0c2b45] tabular-nums mt-1">
-                {padron ? `${padron.socios_congelados_31_dic} socios` : '—'}
+                {padron ? `${sociosPadron31Dic} socios` : '—'}
               </div>
             </div>
             <div className="h-9 w-9 rounded-xl bg-slate-100 border border-slate-200/80 flex items-center justify-center text-slate-700 shrink-0">
               <Users className="h-4 w-4" />
             </div>
           </div>
-          <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
-            <span>Activos hoy: {estadoFinanciero?.socios_activos ?? 0}</span>
-            <span>Nómina 4%: {totalNomina4Pct}</span>
+          <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-[11px] text-slate-500 tabular-nums">
+            <div className="flex items-center justify-between gap-2">
+              <span>
+                Activos hoy: <strong className="text-slate-800">{sociosActivos}</strong>
+                {sociosNuevosPostCorte > 0 ? (
+                  <span className="text-[#006799] font-semibold">
+                    {' '}(+{sociosNuevosPostCorte} en {anioActual})
+                  </span>
+                ) : null}
+              </span>
+              <span>Nómina 4%: {totalNomina4Pct}</span>
+            </div>
+            <p className="text-[10px] text-slate-400 leading-snug">
+              Base 4 UTM (corte dic. anterior); los nuevos cotizan 4% hoy y entran al UTM siguiente.
+            </p>
           </div>
         </div>
       </div>
@@ -310,7 +363,7 @@ export default function TesoreriaDashboard({
                 Distribución en Vivo
               </span>
               <h3 className="text-sm font-bold text-slate-900 mt-0.5">
-                Composición y Ejecución del Presupuesto
+                Composición de Caja y Egresos
               </h3>
             </div>
             <PieChart className="h-4 w-4 text-slate-400 shrink-0" />
@@ -394,6 +447,38 @@ export default function TesoreriaDashboard({
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* Bloque separado: Cupo Anual de Salud (Compromiso Estatutario $150k/socio — Opción B) */}
+          <div className="mt-4 pt-3.5 border-t border-slate-100">
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#166534]">
+                  Cupo Anual de Salud Remanente
+                </span>
+                <span className="text-sm font-extrabold text-[#166534] tabular-nums">
+                  {formatClp(fondoSalud)}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-emerald-100 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-emerald-600 transition-all duration-500"
+                  style={{ width: `${pctUsoCupoSalud}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-emerald-900/80 tabular-nums">
+                <span>
+                  {sociosActivos} socios activos × {formatClp(topeSaludPorSocio)} ={' '}
+                  <strong>{formatClp(cupoSaludAnualTotal)}</strong> (−{' '}
+                  {formatClp(egresosSalud)} reembolsados)
+                </span>
+                <span className="font-bold text-[#166534]">{pctUsoCupoSalud}% usado</span>
+              </div>
+              <p className="text-[10px] text-emerald-800/75 leading-snug">
+                Techo reglamentario anual de reembolsos (no es dinero adicional en banco) •{' '}
+                <strong>{sociosHabilitadosSalud}</strong> de {sociosActivos} socios habilitados (≥ 6 meses).
+              </p>
             </div>
           </div>
         </div>

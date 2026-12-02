@@ -145,3 +145,92 @@ async def test_egresos_filtrados_estrictamente_por_anio_fiscal(
 
     assert estado_actual["total_egresos_salud"] == 20000
     assert estado_anterior["total_egresos_salud"] == 40000
+
+
+@pytest.mark.asyncio
+async def test_saldo_caja_real_cupo_salud_opcion_b_y_padron_31_dic(
+    db_session: AsyncSession,
+    socio_habilitado: User,
+    socio_nuevo: User,
+    usuario_admin: User,
+) -> None:
+    """Valida cálculo real sin piso ficticio $14.2M, Opción B (todos los activos × $150k) y déficit/superávit en caja."""
+    from datetime import datetime, timezone
+    from app.models import (
+        EstadoReembolso,
+        SolicitudBeneficio,
+        SolicitudReembolso,
+        TipoPrestacion,
+    )
+
+    anio_actual = date.today().year
+    # socio_habilitado tiene 14m (entra al padrón 31-dic), socio_nuevo tiene < 6m (ingreso del año)
+    estado_inicial = await FinanzasService.obtener_estado_financiero(
+        db_session, anio_fiscal=anio_actual
+    )
+    assert estado_inicial["socios_activos"] == 2
+    assert estado_inicial["socios_habilitados_salud"] == 1
+    assert estado_inicial["cupo_salud_anual_total"] == 300_000
+    assert estado_inicial["fondo_salud_disponible"] == 300_000
+    assert estado_inicial["saldo_caja_neto"] == 0
+    assert estado_inicial["fondo_general"] == 0
+    assert estado_inicial["socios_padron_31_dic"] == 1
+    assert estado_inicial["socios_nuevos_post_corte"] == 1
+
+    # Agregar 1 reembolso ($50.000) + 1 bono ($100.000) sin ingresos aún → déficit de caja -$150.000
+    sol_salud = SolicitudReembolso(
+        codigo="RMB-CAJA-001",
+        socio_id=socio_habilitado.id,
+        tipo_prestacion=TipoPrestacion.CONSULTA,
+        descripcion="Consulta médica",
+        beneficiario_nombre=socio_habilitado.nombre_completo,
+        beneficiario_parentesco="Titular",
+        monto_boleta=60000,
+        monto_copago=50000,
+        monto_reembolso=50000,
+        fecha_atencion=date(anio_actual, 5, 10),
+        fecha_boleta=date(anio_actual, 5, 10),
+        declaracion_aceptada=True,
+        estado=EstadoReembolso.PAGADO,
+        created_at=datetime(anio_actual, 5, 11, 12, 0, 0, tzinfo=timezone.utc),
+    )
+    sol_bono = SolicitudBeneficio(
+        socio_id=socio_habilitado.id,
+        tipo_bono="vacaciones",
+        titulo_bono="Bono Vacaciones",
+        porcentaje_base=15.0,
+        sueldo_base_referencia=750000,
+        monto_calculado=100000,
+        estado="APROBADO",
+        created_at=datetime(anio_actual, 5, 12, 12, 0, 0, tzinfo=timezone.utc),
+    )
+    db_session.add_all([sol_salud, sol_bono])
+    await db_session.commit()
+
+    estado_deficit = await FinanzasService.obtener_estado_financiero(
+        db_session, anio_fiscal=anio_actual
+    )
+    assert estado_deficit["fondo_salud_disponible"] == 250_000
+    assert estado_deficit["saldo_caja_neto"] == -150_000
+    assert estado_deficit["fondo_general"] == 0
+
+    # Registrar Subvención UTM (1 socio × 4 UTM × $125.000 = $500.000) → caja neta $350.000
+    await FinanzasService.registrar_aporte_utm(
+        db_session,
+        AporteMunicipalUtmIn(
+            anio_fiscal=anio_actual,
+            mes_transferencia=f"{anio_actual}-05",
+            valor_utm_clp=125000,
+            numero_decreto=f"DEC-CAJA/{anio_actual}",
+            fecha_transferencia=f"{anio_actual}-05-15",
+            socios_congelados_override=1,
+        ),
+        usuario_admin,
+    )
+    estado_superavit = await FinanzasService.obtener_estado_financiero(
+        db_session, anio_fiscal=anio_actual
+    )
+    assert estado_superavit["total_ingresos_reales"] == 500_000
+    assert estado_superavit["saldo_caja_neto"] == 350_000
+    assert estado_superavit["fondo_general"] == 350_000
+    assert estado_superavit["fondo_salud_disponible"] == 250_000

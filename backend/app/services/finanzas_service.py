@@ -43,8 +43,6 @@ def _aporte_to_out(a: AporteMunicipalUtm) -> AporteMunicipalUtmOut:
 class FinanzasService:
     """Calcula en vivo los indicadores presupuestarios y gestiona el Aporte Municipal en UTM (HU-08)."""
 
-    FONDO_GENERAL_BASE_DEFAULT = 25_400_000
-    FONDO_SALUD_MINIMO_BASE = 14_200_000
     TOPE_SALUD_POR_SOCIO = 150_000
     FACTOR_UTM_POR_SOCIO = 4
     VALOR_UTM_REFERENCIA_CLP = 68_034  # Referencia orientativa editable por el usuario
@@ -54,18 +52,25 @@ class FinanzasService:
         cls, db: AsyncSession, anio_fiscal: Optional[int] = None
     ) -> Padron31DicOut:
         """Calcula el padrón congelado de socios activos al 31 de diciembre del año previo (HU-08)."""
-        anio = anio_fiscal or date.today().year
+        hoy = date.today()
+        anio = anio_fiscal or hoy.year
         anio_corte = anio - 1
         fecha_corte_dt = datetime(anio_corte, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+        # Meses realmente transcurridos desde el 31-12 del año previo hasta hoy (ej. marzo=3, diciembre=12)
+        meses_desde_corte = (
+            max(1, (hoy.year - anio) * 12 + hoy.month)
+            if hoy.year >= anio
+            else 12
+        )
 
-        # Socios activos cuya fecha de creación es <= 31-12 del año previo O que acreditan >= 12 meses de antigüedad
+        # Socios activos cuya fecha de creación es <= 31-12 del año previo O cuya antigüedad los ubica antes del corte
         socios_congelados = await db.scalar(
             select(func.count(User.id)).where(
                 User.rol == UserRole.SOCIO,
                 User.is_active == True,  # noqa: E712
                 or_(
                     User.created_at <= fecha_corte_dt,
-                    User.meses_antiguedad >= 12,
+                    User.meses_antiguedad >= meses_desde_corte,
                 ),
             )
         ) or 0
@@ -254,24 +259,43 @@ class FinanzasService:
             )
         ) or 0
 
-        padron_31_dic = await cls.obtener_padron_31_dic(db, anio_fiscal=anio_actual)
-        fondo_salud_base = max(cls.FONDO_SALUD_MINIMO_BASE, int(socios_activos) * cls.TOPE_SALUD_POR_SOCIO)
+        socios_habilitados_salud = await db.scalar(
+            select(func.count(User.id)).where(
+                User.rol == UserRole.SOCIO,
+                User.is_active == True,  # noqa: E712
+                User.meses_antiguedad >= 6,
+            )
+        ) or 0
 
-        # Ingresos reales del período: Subvención Municipal UTM + Cuotas 4% confirmadas en BancoEstado (sin base ficticia)
+        padron_31_dic = await cls.obtener_padron_31_dic(db, anio_fiscal=anio_actual)
+        # Opción B: Techo anual real de reembolsos de salud sobre todos los socios activos (sin piso ficticio)
+        cupo_salud_anual_total = int(socios_activos) * cls.TOPE_SALUD_POR_SOCIO
+        fondo_salud_disponible = int(max(0, cupo_salud_anual_total - int(total_reembolsado)))
+
+        # Saldo real en caja del Comité: Ingresos reales (UTM + 4% confirmadas) menos TODOS los egresos (bonos + reembolsos)
         total_ingresos_reales = int(total_aportes_utm) + int(total_cuotas_4pct_conciliadas)
+        total_egresos = int(total_reembolsado) + int(total_bonos)
+        saldo_caja_neto = total_ingresos_reales - total_egresos
+        socios_nuevos_post_corte = max(0, int(socios_activos) - padron_31_dic.socios_congelados_31_dic)
+
         return {
             "modulo": "Control Financiero",
             "descripcion": "Presupuestos anuales, subvención municipal UTM, cuotas 4% conciliadas y egresos.",
             "periodo_fiscal": str(anio_actual),
             "socios_activos": int(socios_activos),
+            "socios_habilitados_salud": int(socios_habilitados_salud),
             "socios_padron_31_dic": padron_31_dic.socios_congelados_31_dic,
+            "socios_nuevos_post_corte": int(socios_nuevos_post_corte),
             "total_aportes_utm": int(total_aportes_utm),
             "cantidad_aportes_utm": int(cantidad_aportes_utm),
             "total_cuotas_4pct_conciliadas": int(total_cuotas_4pct_conciliadas),
             "cantidad_conciliaciones_anio": int(cantidad_conciliaciones_anio),
             "total_ingresos_reales": int(total_ingresos_reales),
-            "fondo_general": int(max(0, total_ingresos_reales - int(total_bonos))),
-            "fondo_salud_disponible": int(max(0, fondo_salud_base - int(total_reembolsado))),
+            "saldo_caja_neto": int(saldo_caja_neto),
+            "fondo_general": int(max(0, saldo_caja_neto)),
+            "tope_salud_por_socio": int(cls.TOPE_SALUD_POR_SOCIO),
+            "cupo_salud_anual_total": int(cupo_salud_anual_total),
+            "fondo_salud_disponible": int(fondo_salud_disponible),
             "total_egresos_salud": int(total_reembolsado),
             "total_egresos_beneficios": int(total_bonos),
         }

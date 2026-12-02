@@ -386,3 +386,26 @@ async def post_cartola_bancoestado(
     return await ConciliacionService.conciliar_cartola_bancoestado(
         db, payload, user, ip_origen=_extraer_ip(request)
     )
+
+
+# [TEMPORAL_PRUEBAS] Quitar endpoint antes de la entrega final del proyecto
+@router.delete(
+    "/conciliacion/planillas/{planilla_id}",
+    summary="[Modo Pruebas] Revertir una planilla de conciliación 4% restaurando caja, antigüedad y sueldos",
+)
+async def delete_conciliacion_planilla_pruebas(
+    planilla_id: int,
+    request: Request,
+    user: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    return await ConciliacionService.revertir_planilla_pruebas(
+        db, planilla_id, user, ip_origen=_extraer_ip(request)
+    )
