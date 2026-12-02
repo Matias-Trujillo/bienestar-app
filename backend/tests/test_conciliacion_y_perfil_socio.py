@@ -326,3 +326,17 @@ async def test_revertir_planilla_pruebas_restaura_caja_meses_y_sueldo_base(
     )
     assert re_borrador.estado == "EN_REVISION"
     assert re_borrador.detalles[0].monto_esperado == 30000
+
+
+def test_clasificar_descuento_ignora_texto_plantilla_por_defecto_en_aumento_salarial() -> None:
+    """Si RRHH edita solo Monto_Descontado_Cod47 (ej. $50.000) dejando el texto guía de plantilla, genera diagnóstico claro."""
+    estado, sueldo_est, cambio, motivo = ConciliacionService._clasificar_descuento_cod47(
+        esperado=30000,
+        descontado=50000,
+        observacion_usuario="Descuento normal Cód. 47 (editar si hubo cambio en RRHH)",
+    )
+    assert estado == "VARIACION_SUELDO"
+    assert sueldo_est == 1250000
+    assert cambio is True
+    assert "Posible aumento salarial detectado" in motivo
+    assert "1,250,000" in motivo

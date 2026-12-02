@@ -176,23 +176,27 @@ class ConciliacionService:
         observacion_usuario: str = "",
     ) -> tuple[str, Optional[int], bool, str]:
         """Clasifica una fila Cód. 47 detectando brechas o posibles aumentos de sueldo no actualizados."""
+        obs_limpia = (observacion_usuario or "").strip()
+        if obs_limpia.lower().startswith("descuento normal c"):
+            obs_limpia = ""
+
         if descontado <= 0 or descontado < esperado:
             motivo = (
-                observacion_usuario
+                obs_limpia
                 or "Descuento inferior al 4% esperado o en cero (posible licencia médica o permiso sin goce)."
             )
             return "BRECHA", None, True, motivo
         if esperado > 0 and descontado > esperado:
             sueldo_est = _estimar_sueldo_desde_cuota(descontado)
             motivo = (
-                observacion_usuario
+                obs_limpia
                 or (
                     f"Posible aumento salarial detectado: RRHH descontó ${descontado:,.0f} vs "
                     f"${esperado:,.0f} esperado (sueldo base estimado: ${sueldo_est:,.0f})."
                 )
             )
             return "VARIACION_SUELDO", sueldo_est, True, motivo
-        return "AL_DIA", None, False, observacion_usuario
+        return "AL_DIA", None, False, (observacion_usuario or "").strip()
 
     @classmethod
     async def generar_borrador_mensual(

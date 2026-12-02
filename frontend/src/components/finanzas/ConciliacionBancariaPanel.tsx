@@ -110,7 +110,10 @@ interface Props {
 const ROLES_OPERACION = new Set(['PRESIDENTE', 'SECRETARIO', 'TESORERO', 'ADMIN', 'SUPERUSUARIO']);
 
 function parseMontoClp(raw: string): number {
-  const limpio = (raw || '').replace(/[^0-9-]/g, '');
+  const texto = (raw || '').trim().replace(/^"|"$/g, '');
+  // Si Excel guardó decimales al final (ej. "50000,00" o "50.000,00"), recorta solo los 1-2 dígitos decimales
+  const sinDecimales = texto.replace(/[.,]\d{1,2}$/, '');
+  const limpio = sinDecimales.replace(/[^0-9-]/g, '');
   const num = Number.parseInt(limpio, 10);
   return Number.isNaN(num) ? 0 : Math.max(0, num);
 }
@@ -123,12 +126,43 @@ function normalizarHeader(h: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-function buscarColumna(headersNorm: string[], keywords: string[]): number {
-  return headersNorm.findIndex((h) => keywords.some((k) => h.includes(k)));
+function buscarColumna(
+  headersNorm: string[],
+  keywords: string[],
+  excluirIndices: number[] = []
+): number {
+  // Busca por orden de prioridad de palabra clave para evitar colisiones (ej. Monto_Esperado vs Monto_Descontado)
+  for (const k of keywords) {
+    const idx = headersNorm.findIndex(
+      (h, i) => !excluirIndices.includes(i) && h.includes(k)
+    );
+    if (idx !== -1) return idx;
+  }
+  return -1;
 }
 
 function splitCsvLine(line: string, sep: string): string[] {
-  return line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+  const resultado: string[] = [];
+  let actual = '';
+  let enComillas = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (enComillas && line[i + 1] === '"') {
+        actual += '"';
+        i += 1;
+      } else {
+        enComillas = !enComillas;
+      }
+    } else if (ch === sep && !enComillas) {
+      resultado.push(actual.trim());
+      actual = '';
+    } else {
+      actual += ch;
+    }
+  }
+  resultado.push(actual.trim());
+  return resultado;
 }
 
 function descargarCsv(nombreArchivo: string, lineas: string[]): void {
@@ -361,10 +395,22 @@ export default function ConciliacionBancariaPanel({
     const headersNorm = splitCsvLine(lineas[0], sep).map(normalizarHeader);
 
     const idxRut = buscarColumna(headersNorm, ['run', 'rut', 'cedula']);
-    const idxNombre = buscarColumna(headersNorm, ['nombre', 'funcionario', 'socio']);
-    const idxEsperado = buscarColumna(headersNorm, ['esperado', 'teorico']);
-    const idxDescontado = buscarColumna(headersNorm, ['descontado', 'cod47', 'aporte', 'monto', 'descuento']);
-    const idxObs = buscarColumna(headersNorm, ['obs', 'motivo', 'glosa']);
+    const idxNombre = buscarColumna(headersNorm, ['nombre', 'funcionario', 'socio'], idxRut !== -1 ? [idxRut] : []);
+    const idxEsperado = buscarColumna(
+      headersNorm,
+      ['esperado', 'teorico'],
+      [idxRut, idxNombre].filter((i) => i !== -1)
+    );
+    const idxDescontado = buscarColumna(
+      headersNorm,
+      ['descontado', 'cod47', 'descuento', 'aporte', 'monto'],
+      [idxRut, idxNombre, idxEsperado].filter((i) => i !== -1)
+    );
+    const idxObs = buscarColumna(
+      headersNorm,
+      ['obs', 'motivo', 'glosa'],
+      [idxRut, idxNombre, idxEsperado, idxDescontado].filter((i) => i !== -1)
+    );
 
     // Evitar confusión si se sube la nómina de salida (4% sin montos en CLP)
     if (
@@ -407,6 +453,8 @@ export default function ConciliacionBancariaPanel({
     setFilasCod47(parsed);
     const suma = parsed.reduce((acc, f) => acc + f.monto_descontado, 0);
     setMontoBanco(String(suma));
+    // Permite volver a subir el mismo archivo si el usuario lo edita nuevamente en Excel
+    e.target.value = '';
   };
 
   const handleEjecutarConciliacionCod47 = async (e: React.FormEvent) => {
@@ -822,32 +870,80 @@ export default function ConciliacionBancariaPanel({
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <Upload className="h-5 w-5 text-[#006799] shrink-0" />
-                  <div>
-                    <div className="font-semibold text-slate-800">
-                      {archivoRrhhNombre || 'Seleccionar archivo CSV de RRHH (Cód. 47)'}
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {filasCod47.length > 0
-                        ? `${filasCod47.length} fila(s) leídas • Total RRHH: ${formatClp(totalDeclaradoPreview)}` +
-                          (cambiosDetectadosPreview > 0
-                            ? ` • ${cambiosDetectadosPreview} cambio(s)/diferencia(s) detectados`
-                            : ' • Sin diferencias respecto a lo esperado')
-                        : 'Columnas: RUN;Nombre;Sueldo_Base_Sistema;Monto_Esperado_4pct;Monto_Descontado_Cod47;Observacion'}
+              <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <Upload className="h-5 w-5 text-[#006799] shrink-0" />
+                    <div>
+                      <div className="font-semibold text-slate-800">
+                        {archivoRrhhNombre || 'Seleccionar archivo CSV de RRHH (Cód. 47)'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {filasCod47.length > 0
+                          ? `${filasCod47.length} fila(s) leídas • Total RRHH: ${formatClp(totalDeclaradoPreview)}` +
+                            (cambiosDetectadosPreview > 0
+                              ? ` • ${cambiosDetectadosPreview} cambio(s)/diferencia(s) detectados`
+                              : ' • Sin diferencias respecto a lo esperado')
+                          : 'En Excel edita solo la columna Monto_Descontado_Cod47 (mayor = aumento salarial con botón 1-clic; menor o 0 = brecha).'}
+                      </div>
                     </div>
                   </div>
+                  <label className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer text-center shrink-0">
+                    Elegir archivo CSV
+                    <input
+                      type="file"
+                      accept=".csv,.txt"
+                      onChange={handleSubirArchivoCod47}
+                      className="hidden"
+                    />
+                  </label>
                 </div>
-                <label className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer text-center shrink-0">
-                  Elegir archivo CSV
-                  <input
-                    type="file"
-                    accept=".csv,.txt"
-                    onChange={handleSubirArchivoCod47}
-                    className="hidden"
-                  />
-                </label>
+
+                {/* Vista previa inmediata de cambios detectados antes de confirmar */}
+                {cambiosDetectadosPreview > 0 && (
+                  <div className="rounded-xl bg-white border border-sky-200/80 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#0c2b45]">
+                      <span>Vista previa de diferencias detectadas en el archivo ({cambiosDetectadosPreview})</span>
+                      <span className="text-[#006799] font-semibold">Se aplicarán al presionar Confirmar</span>
+                    </div>
+                    <div className="max-h-36 overflow-y-auto divide-y divide-slate-100">
+                      {filasCod47
+                        .filter((f) => f.monto_descontado !== f.monto_esperado)
+                        .map((f, idx) => {
+                          const esAumento = f.monto_descontado > f.monto_esperado && f.monto_esperado > 0;
+                          const sueldoEstimado = Math.round(f.monto_descontado / 0.04);
+                          return (
+                            <div
+                              key={`${f.rut}-${idx}`}
+                              className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-semibold text-slate-800">{f.nombre || f.rut}</span>{' '}
+                                <span className="text-slate-400">({f.rut})</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-slate-500">
+                                  {formatClp(f.monto_esperado)} →{' '}
+                                  <strong className="text-slate-900">{formatClp(f.monto_descontado)}</strong>
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    esAumento
+                                      ? 'bg-sky-50 text-[#006799] border border-sky-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  }`}
+                                >
+                                  {esAumento
+                                    ? `↑ Aumento (sueldo est. ${formatClp(sueldoEstimado)})`
+                                    : `↓ Brecha (${formatClp(f.monto_descontado - f.monto_esperado)})`}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
