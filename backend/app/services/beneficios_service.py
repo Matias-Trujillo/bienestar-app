@@ -9,8 +9,9 @@ import re
 from datetime import date, datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
 
-from sqlalchemy import select, or_, func
+from sqlalchemy import select, or_, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from fastapi import HTTPException, status
 
 from app.models import (
@@ -754,12 +755,27 @@ class BeneficiosService:
         return solicitud
 
     @classmethod
+    async def _generar_codigo_nomina_masiva(
+        cls, db: AsyncSession, tipo_bono: str, periodo: str
+    ) -> str:
+        prefijo = "INV" if tipo_bono == "invierno" else ("NAV" if tipo_bono == "navidad" else "BON")
+        m = re.search(r"(20\d{2})", periodo or "")
+        anio = m.group(1) if m else str(date.today().year)
+        seq = int(await db.scalar(select(func.count(NominaMasiva.id))) or 0) + 1
+        codigo = f"MAS-{prefijo}-{anio}-{seq:03d}"
+        while await db.scalar(select(NominaMasiva.id).where(NominaMasiva.codigo == codigo)):
+            seq += 1
+            codigo = f"MAS-{prefijo}-{anio}-{seq:03d}"
+        return codigo
+
+    @classmethod
     async def simular_nomina_masiva(
         cls, db: AsyncSession, req: SimularNominaRequest
     ) -> SimularNominaResponse:
         """
         HU-06: Simula la nómina de bonos de calendario (Invierno 15% o Navidad 10%-15%),
-        filtrando automáticamente socios activos con >= 6 meses de permanencia.
+        filtrando socios activos con >= 6 meses de permanencia.
+        Por defecto (Opción 1-A) incluye solo rol SOCIO; con `incluir_directiva=True` incluye también Directiva/Admin.
         """
         base_g15 = await cls.get_sueldo_base_grado_15(db)
         
@@ -784,13 +800,18 @@ class BeneficiosService:
             
         monto_unitario = int(round(base_g15 * (porcentaje / 100.0)))
         
-        # Obtener todos los socios activos
-        usuarios = (await db.scalars(select(User).where(User.is_active == True).order_by(User.id))).all()
+        # Obtener socios habilitados según alcance seleccionado (Opción 1-A)
+        stmt_usuarios = select(User).where(User.is_active == True)  # noqa: E712
+        if req.incluir_directiva:
+            stmt_usuarios = stmt_usuarios.where(User.rol != UserRole.SUPERUSUARIO)
+        else:
+            stmt_usuarios = stmt_usuarios.where(User.rol == UserRole.SOCIO)
+        usuarios = (await db.scalars(stmt_usuarios.order_by(User.nombre_completo.asc(), User.id.asc()))).all()
         
         items: List[SimularNominaItem] = []
         beneficiados = 0
         excluidos = 0
-        correlativo_cheque = 901001
+        correlativo_ref = 1
         
         for u in usuarios:
             cumple, meses, motivo = cls.verificar_antiguedad_socio(u)
@@ -808,10 +829,10 @@ class BeneficiosService:
                         monto=monto_unitario,
                         decreto_asociado=decreto_default,
                         decreto_digital_url=f"/docs/decretos/{req.tipo_bono}_{req.periodo.replace(' ', '_')}.pdf",
-                        numero_cheque_sugerido=f"CHQ-{correlativo_cheque}",
+                        numero_cheque_sugerido=f"TRF-{correlativo_ref:03d}",
                     )
                 )
-                correlativo_cheque += 1
+                correlativo_ref += 1
             else:
                 excluidos += 1
                 items.append(
@@ -844,6 +865,7 @@ class BeneficiosService:
             total_socios_excluidos=excluidos,
             monto_total_requerido=total_requerido,
             decreto_marco=decreto_default,
+            incluir_directiva=req.incluir_directiva,
             items=items,
         )
 
@@ -852,23 +874,47 @@ class BeneficiosService:
         cls, db: AsyncSession, admin_user: User, req: EjecutarNominaRequest
     ) -> NominaMasiva:
         """
-        HU-06: Ejecuta y formaliza la nómina masiva, generando:
-        1. Registro de nómina para Tesorería con números de cheque asignados.
-        2. Registro automático en la Hoja de Beneficios individual de cada socio habilitado.
+        HU-06: Emite la nómina masiva en estado PENDIENTE_PAGO lista para descarga Excel/CSV
+        y pago bancario masivo. Las solicitudes individuales quedan en APROBADO (ocultas al socio
+        hasta que Finanzas concilie la Cartola BancoEstado, momento en que pasan a LIQUIDADO / Pagado).
         """
+        periodo_limpio = (req.periodo or "").strip()
+        existente = await db.scalar(
+            select(NominaMasiva).where(
+                NominaMasiva.tipo_bono == req.tipo_bono,
+                func.lower(NominaMasiva.periodo) == periodo_limpio.lower(),
+            )
+        )
+        if existente:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Ya existe una nómina masiva emitida para {req.tipo_bono.capitalize()} en '{periodo_limpio}' "
+                    f"({existente.codigo or f'NOM-{existente.id:04d}'}, estado: {existente.estado})."
+                ),
+            )
+
         base_g15 = await cls.get_sueldo_base_grado_15(db)
         monto_unitario = int(round(base_g15 * (req.porcentaje / 100.0)))
-        
         beneficiados = [d for d in req.detalles if d.cumple_antiguedad]
         excluidos = [d for d in req.detalles if not d.cumple_antiguedad]
+        if not beneficiados:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No existen socios habilitados (>= 6 meses) para emitir esta nómina masiva.",
+            )
+
         total_monto = len(beneficiados) * monto_unitario
         bono_id = await cls._resolver_bono_id(db, req.tipo_bono)
+        codigo = await cls._generar_codigo_nomina_masiva(db, req.tipo_bono, periodo_limpio)
+        metodo_pago = (req.metodo_pago or "Transferencia Masiva").strip()
         
         nomina = NominaMasiva(
+            codigo=codigo,
             bono_id=bono_id,
             tipo_bono=req.tipo_bono,
             titulo=req.titulo,
-            periodo=req.periodo,
+            periodo=periodo_limpio,
             porcentaje=req.porcentaje,
             sueldo_base_utilizado=base_g15,
             monto_unitario=monto_unitario,
@@ -876,21 +922,25 @@ class BeneficiosService:
             total_socios_beneficiados=len(beneficiados),
             total_socios_excluidos=len(excluidos),
             monto_total_liquidado=total_monto,
-            estado="APROBADA_TESORERIA",
+            estado="PENDIENTE_PAGO",
             decreto_marco=req.decreto_marco,
-            acuerdo_directorio_acta=req.acuerdo_directorio_acta or "Acta N° 04/2026 Directorio Bienestar",
+            acuerdo_directorio_acta=req.acuerdo_directorio_acta or f"Acuerdo Masivo {periodo_limpio}",
             creado_por_id=admin_user.id,
         )
         db.add(nomina)
         await db.flush()  # Para obtener nomina.id
         
         ahora = datetime.now(timezone.utc)
+        seq_benef = 1
         
-        # Crear los detalles y registrar en Hoja de Beneficios individual
+        # Crear los detalles en PENDIENTE_PAGO y dejar SolicitudBeneficio en APROBADO (se liquida al subir Cartola en Finanzas)
         for d in req.detalles:
+            ref_linea = f"{codigo}-{seq_benef:03d}" if d.cumple_antiguedad else None
+            if d.cumple_antiguedad:
+                seq_benef += 1
             detalle = DetalleNominaMasiva(
                 nomina_id=nomina.id,
-                socio_id=d.socio_id,
+                socio_id=d.socio_id or None,
                 rut=d.rut,
                 nombre_completo=d.nombre_completo,
                 departamento=d.departamento,
@@ -898,42 +948,43 @@ class BeneficiosService:
                 antiguedad_meses=d.antiguedad_meses,
                 cumple_antiguedad=d.cumple_antiguedad,
                 motivo_exclusion=d.motivo_exclusion,
-                monto=d.monto if d.cumple_antiguedad else 0,
-                decreto_asociado=d.decreto_asociado,
+                monto=monto_unitario if d.cumple_antiguedad else 0,
+                decreto_asociado=d.decreto_asociado or req.decreto_marco,
                 decreto_digital_url=d.decreto_digital_url,
-                metodo_pago="Cheque",
-                numero_cheque=d.numero_cheque_sugerido if d.cumple_antiguedad else None,
-                banco=req.banco_emisor,
-                estado_pago="EMITIDO" if d.cumple_antiguedad else "EXCLUIDO",
+                metodo_pago=metodo_pago,
+                numero_cheque=ref_linea,
+                banco=req.banco_emisor or "BancoEstado",
+                estado_pago="PENDIENTE_PAGO" if d.cumple_antiguedad else "EXCLUIDO",
             )
             db.add(detalle)
             
-            # Registrar en la Hoja de Beneficios individual (SolicitudBeneficio) si cumple
+            # Registrar en SolicitudBeneficio en estado APROBADO (pendiente de pago bancario masivo)
             if d.cumple_antiguedad and d.socio_id:
                 db.add(
                     SolicitudBeneficio(
                         socio_id=d.socio_id,
                         bono_id=bono_id,
+                        nomina_masiva_id=nomina.id,
                         tipo_bono=req.tipo_bono,
-                        titulo_bono=f"Bono de {req.tipo_bono.capitalize()} ({req.periodo})",
+                        titulo_bono=f"Bono de {req.tipo_bono.capitalize()} ({periodo_limpio})",
                         porcentaje_base=req.porcentaje,
                         sueldo_base_referencia=base_g15,
-                        monto_calculado=d.monto,
-                        estado="LIQUIDADO",
-                        motivo=f"Liquidación masiva de calendario {req.periodo}. Formalizado mediante {req.decreto_marco or 'Decreto Alcaldicio'}.",
+                        monto_calculado=monto_unitario,
+                        estado="APROBADO",
+                        motivo=f"Nómina masiva {codigo} ({periodo_limpio}). Respaldo: {req.decreto_marco or 'Decreto Municipal'}.",
                         documento_tipo="Decreto Alcaldicio Marco y Nómina Masiva",
-                        documento_nombre=f"Decreto_{req.tipo_bono}_{req.periodo.replace(' ', '_')}.pdf",
+                        documento_nombre=f"Nomina_{codigo}.pdf",
                         documento_url=d.decreto_digital_url,
                         decreto_numero=req.decreto_marco,
                         decreto_fecha=ahora.date(),
                         asignacion_directa=True,
                         revisado_por_id=admin_user.id,
                         fecha_revision=ahora,
-                        metodo_pago="Cheque",
-                        numero_cheque=d.numero_cheque_sugerido,
-                        banco_emisor=req.banco_emisor,
-                        fecha_liquidacion=ahora,
-                        liquidado_por_id=admin_user.id,
+                        metodo_pago=metodo_pago,
+                        numero_cheque=ref_linea,
+                        banco_emisor=req.banco_emisor or "BancoEstado",
+                        fecha_liquidacion=None,
+                        liquidado_por_id=None,
                     )
                 )
                 
@@ -941,17 +992,147 @@ class BeneficiosService:
             db=db,
             usuario=admin_user,
             modulo="BENEFICIOS",
-            accion="EJECUTAR_NOMINA_MASIVA",
+            accion="GENERAR_NOMINA_MASIVA_POR_PAGAR",
             recurso_tipo="NominaMasiva",
-            recurso_id=f"NOM-{nomina.id:04d}",
+            recurso_id=codigo,
             detalles=(
-                f"Formalizada nómina masiva '{nomina.titulo}' ({nomina.periodo}): "
-                f"{nomina.total_socios_beneficiados} socios beneficiados, monto total ${nomina.monto_total_liquidado:,.0f}."
+                f"Emitida nómina masiva {codigo} '{nomina.titulo}' ({nomina.periodo}) en estado PENDIENTE_PAGO: "
+                f"{nomina.total_socios_beneficiados} socios beneficiados × ${monto_unitario:,.0f} = "
+                f"${nomina.monto_total_liquidado:,.0f} CLP."
             ),
         )
         await db.commit()
         await db.refresh(nomina)
         return nomina
+
+    @classmethod
+    async def exportar_nomina_pago_excel_csv(
+        cls, db: AsyncSession, nomina_id: int
+    ) -> Tuple[str, bytes]:
+        """Genera archivo CSV UTF-8 BOM compatible con Excel para pago masivo bancario a los socios."""
+        nomina = await db.scalar(
+            select(NominaMasiva)
+            .where(NominaMasiva.id == nomina_id)
+            .options(selectinload(NominaMasiva.detalles))
+        )
+        if not nomina:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nómina masiva no encontrada.")
+
+        socio_ids = [d.socio_id for d in nomina.detalles if d.socio_id]
+        email_map: Dict[int, str] = {}
+        if socio_ids:
+            rows_u = (await db.execute(select(User.id, User.email).where(User.id.in_(socio_ids)))).all()
+            email_map = {int(uid): str(email or "") for uid, email in rows_u}
+
+        buf = io.StringIO()
+        writer = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+        codigo = nomina.codigo or f"NOM-{nomina.id:04d}"
+        writer.writerow([
+            "Codigo_Lote",
+            "Referencia_Pago",
+            "RUN",
+            "Nombre_Beneficiario",
+            "Correo_Institucional",
+            "Departamento",
+            "Bono",
+            "Periodo",
+            "Porcentaje_G15",
+            "Monto_CLP",
+            "Banco",
+            "Medio_Pago",
+            "Estado_Pago",
+        ])
+
+        habilitados = [d for d in nomina.detalles if d.cumple_antiguedad]
+        for idx, d in enumerate(habilitados, 1):
+            writer.writerow([
+                codigo,
+                d.numero_cheque or f"{codigo}-{idx:03d}",
+                d.rut,
+                d.nombre_completo,
+                email_map.get(d.socio_id, "") if d.socio_id else "",
+                d.departamento or "Municipalidad de Peralillo",
+                f"Bono de {nomina.tipo_bono.capitalize()}",
+                nomina.periodo,
+                f"{nomina.porcentaje}%",
+                int(d.monto),
+                d.banco or "BancoEstado",
+                d.metodo_pago or "Transferencia Masiva",
+                d.estado_pago,
+            ])
+
+        writer.writerow([
+            codigo,
+            "TOTAL",
+            "",
+            f"{len(habilitados)} SOCIOS BENEFICIADOS",
+            "",
+            "",
+            nomina.titulo,
+            nomina.periodo,
+            f"{nomina.porcentaje}%",
+            int(nomina.monto_total_liquidado),
+            "BancoEstado",
+            "LOTE MASIVO",
+            nomina.estado,
+        ])
+
+        contenido = ("\ufeff" + buf.getvalue()).encode("utf-8")
+        nombre = f"Nomina_Pago_Masivo_{codigo}.csv"
+        return nombre, contenido
+
+    @classmethod
+    async def exportar_plantilla_cartola_nomina(
+        cls, db: AsyncSession, nomina_id: int
+    ) -> Tuple[str, bytes]:
+        """Genera una plantilla CSV de Cartola BancoEstado lista para conciliar y marcar como PAGADA la nómina."""
+        nomina = await db.scalar(select(NominaMasiva).where(NominaMasiva.id == nomina_id))
+        if not nomina:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nómina masiva no encontrada.")
+
+        codigo = nomina.codigo or f"NOM-{nomina.id:04d}"
+        hoy = date.today().isoformat()
+        buf = io.StringIO()
+        writer = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+        writer.writerow(["Fecha", "Descripcion", "Numero_Documento", "Cargo"])
+        writer.writerow([
+            hoy,
+            f"PAGO MASIVO {nomina.titulo.upper()} - LOTE {codigo}",
+            codigo,
+            int(nomina.monto_total_liquidado),
+        ])
+        contenido = ("\ufeff" + buf.getvalue()).encode("utf-8")
+        return f"Plantilla_Cartola_BancoEstado_{codigo}.csv", contenido
+
+    # [TEMPORAL_PRUEBAS] Quitar antes de la entrega final del proyecto
+    @classmethod
+    async def anular_nomina_masiva_pruebas(
+        cls, db: AsyncSession, admin_user: User, nomina_id: int
+    ) -> Dict[str, Any]:
+        """Elimina una nómina masiva de pruebas junto a sus detalles y abonos generados."""
+        nomina = await db.scalar(select(NominaMasiva).where(NominaMasiva.id == nomina_id))
+        if not nomina:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nómina masiva no encontrada.")
+
+        codigo = nomina.codigo or f"NOM-{nomina.id:04d}"
+        titulo = nomina.titulo
+        monto = int(nomina.monto_total_liquidado or 0)
+
+        await db.execute(
+            delete(SolicitudBeneficio).where(SolicitudBeneficio.nomina_masiva_id == nomina.id)
+        )
+        await db.delete(nomina)
+        await registrar_auditoria(
+            db=db,
+            usuario=admin_user,
+            modulo="BENEFICIOS",
+            accion="ANULAR_NOMINA_MASIVA_PRUEBAS",
+            recurso_tipo="NominaMasiva",
+            recurso_id=codigo,
+            detalles=f"[TEMPORAL_PRUEBAS] Nómina masiva {codigo} ('{titulo}', ${monto:,.0f}) revertida para pruebas.",
+        )
+        await db.commit()
+        return {"ok": True, "codigo": codigo, "titulo": titulo}
 
     @classmethod
     async def procesar_planilla_excel(

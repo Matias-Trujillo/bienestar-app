@@ -93,9 +93,15 @@ class SolicitudBeneficio(Base, TimestampMixin):
     fecha_liquidacion: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     liquidado_por_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("usuarios.id"), nullable=True)
     
+    # Vínculo formal 3FN cuando proviene de una Nómina Masiva (Bono Invierno / Navidad)
+    nomina_masiva_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("nominas_masivas.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
     # Relaciones
     socio = relationship("User", foreign_keys=[socio_id])
     bono = relationship("BonoCatalogo", foreign_keys=[bono_id])
+    nomina_masiva = relationship("NominaMasiva", foreign_keys=[nomina_masiva_id])
     revisado_por = relationship("User", foreign_keys=[revisado_por_id])
     liquidado_por = relationship("User", foreign_keys=[liquidado_por_id])
 
@@ -105,6 +111,7 @@ class NominaMasiva(Base, TimestampMixin):
     __tablename__ = "nominas_masivas"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    codigo: Mapped[Optional[str]] = mapped_column(String(40), unique=True, index=True, nullable=True)
     bono_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("bonos_catalogo.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -120,12 +127,18 @@ class NominaMasiva(Base, TimestampMixin):
     total_socios_excluidos: Mapped[int] = mapped_column(Integer, default=0)
     monto_total_liquidado: Mapped[int] = mapped_column(Integer, default=0)
     
-    estado: Mapped[str] = mapped_column(String(40), default="APROBADA_TESORERIA")
+    estado: Mapped[str] = mapped_column(String(40), default="PENDIENTE_PAGO")
     decreto_marco: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     acuerdo_directorio_acta: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    comprobante_banco_ref: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    fecha_pago_banco: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    conciliado_por_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True
+    )
     
     creado_por_id: Mapped[int] = mapped_column(Integer, ForeignKey("usuarios.id"))
     creado_por = relationship("User", foreign_keys=[creado_por_id])
+    conciliado_por = relationship("User", foreign_keys=[conciliado_por_id])
     bono = relationship("BonoCatalogo", foreign_keys=[bono_id])
     detalles = relationship("DetalleNominaMasiva", back_populates="nomina", cascade="all, delete-orphan")
 

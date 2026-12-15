@@ -95,6 +95,7 @@ export interface SolicitudBeneficio {
   numero_cheque?: string;
   banco_emisor?: string;
   fecha_liquidacion?: string;
+  nomina_masiva_id?: number | null;
   created_at: string;
 }
 
@@ -125,22 +126,28 @@ export interface SimularNominaResponse {
   total_socios_excluidos: number;
   monto_total_requerido: number;
   decreto_marco?: string;
+  incluir_directiva?: boolean;
   items: SimularNominaItem[];
 }
 
 export interface NominaMasivaResumen {
   id: number;
+  codigo?: string;
   tipo_bono: string;
   titulo: string;
   periodo: string;
   porcentaje: number;
   sueldo_base_utilizado: number;
   monto_unitario: number;
+  total_socios_evaluados?: number;
   total_socios_beneficiados: number;
   total_socios_excluidos: number;
   monto_total_liquidado: number;
   estado: string;
   decreto_marco?: string;
+  acuerdo_directorio_acta?: string;
+  comprobante_banco_ref?: string | null;
+  fecha_pago_banco?: string | null;
   created_at: string;
 }
 
@@ -481,11 +488,15 @@ export interface FormValidacionBono {
 }
 
 export interface ExportarTesoreriaData {
+  nomina_id?: number;
+  codigo?: string;
   titulo: string;
   periodo: string;
+  monto_unitario?: number;
   items: SimularNominaItem[];
   totalMonto: number;
   decreto: string;
+  estado?: string;
 }
 
 export interface ModalVisorDocData {
@@ -512,10 +523,18 @@ export interface BonoFormData {
 }
 
 export interface EjecutarNominaResponse {
-  mensaje: string;
+  id?: number;
   nomina_id: number;
+  codigo?: string;
+  titulo?: string;
+  periodo?: string;
+  monto_unitario?: number;
+  total_beneficiados?: number;
   total_socios_liquidados: number;
+  total_excluidos?: number;
   monto_total: number;
+  estado?: string;
+  mensaje: string;
 }
 
 // [ESTUDIANTE INFORMÁTICA] Tipos estrictos para variantes visuales del sistema Data-Dense municipal (cero 'any')

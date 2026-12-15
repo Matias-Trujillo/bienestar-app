@@ -60,6 +60,7 @@ interface ModalesBeneficiosProps {
 
   modalExportarTesoreria: ExportarTesoreriaData | null;
   setModalExportarTesoreria: (doc: ExportarTesoreriaData | null) => void;
+  onDescargarExcelNomina?: (nominaId: number) => void;
 }
 
 export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
@@ -97,6 +98,7 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
 
   modalExportarTesoreria,
   setModalExportarTesoreria,
+  onDescargarExcelNomina,
 }) => {
   return (
     <>
@@ -747,7 +749,7 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
         </div>
       )}
 
-      {/* MODAL 6: EXPORTACIÓN PARA TESORERÍA MUNICIPAL */}
+      {/* MODAL 6: RESUMEN DE NÓMINA MASIVA EMITIDA + EXPORTACIÓN EXCEL BANCARIO */}
       {modalExportarTesoreria && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border border-slate-100 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
@@ -756,9 +758,12 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                 <CheckCircleIcon className="w-6 h-6 text-emerald-600" />
                 <div>
                   <h3 className="text-base font-extrabold text-slate-800">
-                    Nómina Oficial Enviada a Tesorería Municipal
+                    Nómina Masiva Emitida (Pendiente de Pago Bancario)
                   </h3>
-                  <span className="text-slate-500">{modalExportarTesoreria.titulo}</span>
+                  <span className="text-slate-500">
+                    {modalExportarTesoreria.codigo ? `${modalExportarTesoreria.codigo} • ` : ''}
+                    {modalExportarTesoreria.titulo}
+                  </span>
                 </div>
               </div>
               <button
@@ -769,10 +774,13 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
               </button>
             </div>
 
-            <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 text-emerald-900">
-              <span className="font-bold block">✓ Formalización de Pago Exitosa:</span>
-              <p className="mt-1 text-[11px] leading-relaxed">
-                Se formalizó el acuerdo de pago mediante {modalExportarTesoreria.decreto}. Se asignaron los números de cheque individuales y se registró automáticamente el abono en la Hoja de Beneficios de cada socio.
+            <div className="p-4 bg-amber-50/90 rounded-2xl border border-amber-200 text-amber-950 space-y-1">
+              <span className="font-bold block">Siguiente paso para completar el pago:</span>
+              <p className="text-[11px] leading-relaxed">
+                1) Descarga el Excel bancario abajo para transferir el bono a las cuentas de los{' '}
+                <strong>{modalExportarTesoreria.items.length} socios beneficiados</strong> (
+                {formatCurrency(modalExportarTesoreria.monto_unitario || modalExportarTesoreria.items[0]?.monto || 0)} c/u).{' '}
+                2) Una vez pagado, sube la <strong>Cartola BancoEstado</strong> en <strong>Control Financiero</strong> para marcar automáticamente este lote y a todos los socios como <strong>PAGADO</strong>.
               </p>
             </div>
 
@@ -780,7 +788,7 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
               <table className="w-full text-left border-collapse text-[11px] min-w-[320px]">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                    <th className="py-1 px-2">Cheque</th>
+                    <th className="py-1 px-2">Ref. Lote</th>
                     <th className="py-1 px-2">Beneficiario</th>
                     <th className="py-1 px-2">RUN</th>
                     <th className="py-1 px-2 text-right">Monto CLP</th>
@@ -789,7 +797,9 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                 <tbody className="divide-y divide-slate-200 font-mono">
                   {modalExportarTesoreria.items.map((item: SimularNominaItem, i: number) => (
                     <tr key={i}>
-                      <td className="py-1 px-2 font-bold text-slate-800">{item.numero_cheque_sugerido}</td>
+                      <td className="py-1 px-2 font-bold text-slate-800">
+                        {item.numero_cheque_sugerido || `TRF-${String(i + 1).padStart(3, '0')}`}
+                      </td>
                       <td className="py-1 px-2 font-sans font-medium text-slate-700">{item.nombre_completo}</td>
                       <td className="py-1 px-2 text-slate-500">{item.rut}</td>
                       <td className="py-1 px-2 text-right font-extrabold text-emerald-700">
@@ -801,16 +811,27 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
               </table>
             </div>
 
-            <div className="flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-2 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-2 pt-2 border-t border-slate-100">
               <span className="font-extrabold text-sm text-slate-800 text-center sm:text-left">
-                Total Tesorería: {formatCurrency(modalExportarTesoreria.totalMonto)}
+                Total Lote ({modalExportarTesoreria.items.length} socios): {formatCurrency(modalExportarTesoreria.totalMonto)}
               </span>
-              <button
-                onClick={() => setModalExportarTesoreria(null)}
-                className="w-full sm:w-auto px-5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-black rounded-xl transition text-center"
-              >
-                Entendido y Cerrar
-              </button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {modalExportarTesoreria.nomina_id && onDescargarExcelNomina && (
+                  <button
+                    type="button"
+                    onClick={() => onDescargarExcelNomina(modalExportarTesoreria.nomina_id!)}
+                    className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition cursor-pointer"
+                  >
+                    Descargar Excel Pago Masivo (.csv)
+                  </button>
+                )}
+                <button
+                  onClick={() => setModalExportarTesoreria(null)}
+                  className="w-full sm:w-auto px-5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-black rounded-xl transition text-center cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
             </div>
           </div>
         </div>

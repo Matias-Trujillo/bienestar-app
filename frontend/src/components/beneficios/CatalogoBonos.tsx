@@ -57,15 +57,15 @@ const SECCIONES_BENEFICIOS: SeccionMeta[] = [
   },
   {
     id: 'recreacion',
-    titulo: 'Descanso, Recreación y Celebraciones',
-    tituloCorto: 'Descanso y Recreación',
-    subtitulo: 'Beneficios para feriado legal, temporada de invierno y fiestas de fin de año.',
-    badgeText: 'Tiempo Libre y Fiestas',
+    titulo: 'Descanso y Feriado Legal',
+    tituloCorto: 'Vacaciones y Descanso',
+    subtitulo: 'Beneficio por feriado legal de al menos 10 días hábiles continuos acreditado por decreto.',
+    badgeText: 'Feriado Legal',
     accentBg: 'bg-sky-50',
     accentText: 'text-[#006799]',
     accentBorder: 'border-sky-200/80',
     coverImage: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
-    bonoIds: ['vacaciones', 'invierno', 'navidad'],
+    bonoIds: ['vacaciones'],
   },
   {
     id: 'salud',
@@ -209,7 +209,8 @@ export const CatalogoBonos: React.FC<CatalogoBonosProps> = ({
 
   const todosLosBonos = useMemo(() => {
     if (!catalogo) return [];
-    return [...catalogo.bonos_contingencia, ...catalogo.bonos_calendario];
+    // Los bonos masivos de calendario (Invierno y Navidad) los genera exclusivamente la Municipalidad, no los tramita el socio
+    return catalogo.bonos_contingencia.filter((b) => b.permite_postulacion_socio !== false);
   }, [catalogo]);
 
   const seccionesConBonos = useMemo(() => {

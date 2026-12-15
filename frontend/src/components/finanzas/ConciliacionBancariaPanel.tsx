@@ -10,7 +10,7 @@ import {
   RotateCcw,
   Upload,
 } from 'lucide-react';
-import { fetchFromApi } from '@/lib/api';
+import { API_BASE_URL, fetchFromApi } from '@/lib/api';
 import { NominaResponse } from '@/types';
 import { formatClp } from './types';
 
@@ -69,6 +69,20 @@ interface ChequeEnTransito {
   alerta_60_dias: boolean;
 }
 
+interface NominaMasivaPendiente {
+  nomina_id: number;
+  codigo: string;
+  tipo_bono: string;
+  titulo: string;
+  periodo: string;
+  total_socios_beneficiados: number;
+  monto_unitario: number;
+  monto_total_liquidado: number;
+  estado: string;
+  decreto_marco?: string | null;
+  created_at: string;
+}
+
 interface CartolaResultado {
   archivo_nombre: string;
   total_movimientos_leidos: number;
@@ -81,6 +95,17 @@ interface CartolaResultado {
     numero_cheque: string;
     monto_reembolso: number;
     fecha_cobro_banco: string;
+  }[];
+  total_nominas_conciliadas?: number;
+  nominas_conciliadas?: {
+    nomina_id: number;
+    codigo: string;
+    titulo: string;
+    periodo: string;
+    socios_pagados: number;
+    monto_total_pagado: number;
+    fecha_pago_banco: string;
+    referencia_banco: string;
   }[];
   sin_coincidencia: number;
 }
@@ -200,6 +225,7 @@ export default function ConciliacionBancariaPanel({
   const [conciliaciones, setConciliaciones] = useState<ConciliacionResumen[]>([]);
   const [detalleActivo, setDetalleActivo] = useState<ConciliacionDetalle | null>(null);
   const [chequesTransito, setChequesTransito] = useState<ChequeEnTransito[]>([]);
+  const [nominasPendientes, setNominasPendientes] = useState<NominaMasivaPendiente[]>([]);
   const [cargando, setCargando] = useState(false);
 
   // [TEMPORAL_PRUEBAS] Modal de confirmación para deshacer/revertir planillas 4% durante pruebas
@@ -238,15 +264,21 @@ export default function ConciliacionBancariaPanel({
     setCargando(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const [planillasRes, chequesRes] = await Promise.allSettled([
+      const [planillasRes, chequesRes, nominasRes] = await Promise.allSettled([
         fetchFromApi<ConciliacionResumen[]>('/finanzas/conciliacion/planillas', { headers }),
         fetchFromApi<ChequeEnTransito[]>('/finanzas/conciliacion/cheques-transito', { headers }),
+        fetchFromApi<NominaMasivaPendiente[]>('/finanzas/conciliacion/nominas-masivas-pendientes', {
+          headers,
+        }),
       ]);
       if (planillasRes.status === 'fulfilled' && Array.isArray(planillasRes.value)) {
         setConciliaciones(planillasRes.value);
       }
       if (chequesRes.status === 'fulfilled' && Array.isArray(chequesRes.value)) {
         setChequesTransito(chequesRes.value);
+      }
+      if (nominasRes.status === 'fulfilled' && Array.isArray(nominasRes.value)) {
+        setNominasPendientes(nominasRes.value);
       }
     } finally {
       setCargando(false);
@@ -361,16 +393,47 @@ export default function ConciliacionBancariaPanel({
     descargarCsv(`Plantilla_RRHH_Cod47_${periodo}.csv`, [header, ...rows]);
   };
 
+  const descargarArchivoNomina = async (endpoint: string, fallback: string) => {
+    if (!token) return;
+    setMensajeError(null);
+    try {
+      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error((await res.text()) || 'No fue posible descargar el archivo.');
+      const disp = res.headers.get('Content-Disposition') || '';
+      const match = disp.match(/filename="?([^"]+)"?/i);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = match?.[1] || fallback;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setMensajeError(err instanceof Error ? err.message : 'Error al descargar archivo.');
+    }
+  };
+
   const descargarPlantillaCartola = () => {
     const hoy = new Date().toISOString().slice(0, 10);
     const header = 'Fecha;Descripcion;Numero_Documento;Cargo';
-    const rows =
-      chequesTransito.length > 0
-        ? chequesTransito.map(
-          (c) =>
-            `${hoy};"PAGO CHEQUE CAMARA N ${c.numero_cheque} - ${c.socio_nombre}";${c.numero_cheque};${c.monto_reembolso}`
-        )
-        : [`${hoy};"PAGO CHEQUE CAMARA N 0045123";0045123;32000`];
+    const rows: string[] = [];
+    for (const n of nominasPendientes) {
+      rows.push(
+        `${hoy};"PAGO MASIVO ${n.titulo.toUpperCase()} - LOTE ${n.codigo}";${n.codigo};${n.monto_total_liquidado}`
+      );
+    }
+    for (const c of chequesTransito) {
+      rows.push(
+        `${hoy};"PAGO CHEQUE CAMARA N ${c.numero_cheque} - ${c.socio_nombre}";${c.numero_cheque};${c.monto_reembolso}`
+      );
+    }
+    if (rows.length === 0) {
+      rows.push(`${hoy};"PAGO CHEQUE CAMARA N 0045123";0045123;32000`);
+    }
     rows.push(`${hoy};"COMISION MANTENCION CUENTA BANCOESTADO";;3500`);
     descargarCsv(`Plantilla_Cartola_BancoEstado_${hoy}.csv`, [header, ...rows]);
   };
@@ -629,9 +692,21 @@ export default function ConciliacionBancariaPanel({
     const sep = lineas[0].includes(';') ? ';' : ',';
     const headersNorm = splitCsvLine(lineas[0], sep).map(normalizarHeader);
     const idxFecha = buscarColumna(headersNorm, ['fecha']);
-    const idxDesc = buscarColumna(headersNorm, ['desc', 'glosa', 'detalle', 'movimiento']);
-    const idxDoc = buscarColumna(headersNorm, ['doc', 'cheque', 'numero', 'nro', 'folio']);
-    const idxCargo = buscarColumna(headersNorm, ['cargo', 'debito', 'egreso', 'giro', 'monto']);
+    const idxDesc = buscarColumna(
+      headersNorm,
+      ['desc', 'glosa', 'detalle', 'movimiento'],
+      idxFecha !== -1 ? [idxFecha] : []
+    );
+    const idxDoc = buscarColumna(
+      headersNorm,
+      ['doc', 'cheque', 'numero', 'nro', 'folio', 'lote', 'codigo'],
+      [idxFecha, idxDesc].filter((i) => i !== -1)
+    );
+    const idxCargo = buscarColumna(
+      headersNorm,
+      ['cargo', 'debito', 'egreso', 'giro', 'monto'],
+      [idxFecha, idxDesc, idxDoc].filter((i) => i !== -1)
+    );
 
     const movs: MovimientoCartolaParsed[] = [];
     for (let i = 1; i < lineas.length; i += 1) {
@@ -658,6 +733,7 @@ export default function ConciliacionBancariaPanel({
 
     setArchivoCartolaNombre(file.name);
     setMovimientosCartola(movs);
+    e.target.value = '';
   };
 
   const handleConciliarCartola = async () => {
@@ -678,14 +754,15 @@ export default function ConciliacionBancariaPanel({
         }),
       });
       setResultadoCartola(res);
+      const nomCount = res.total_nominas_conciliadas || 0;
       setMensajeOk(
-        `Cartola procesada: ${res.total_cheques_conciliados} cheque(s) cerrados automáticamente por ${formatClp(
+        `Cartola procesada: ${res.total_cheques_conciliados} cheque(s) y ${nomCount} nómina(s) masiva(s) marcados como PAGADO por ${formatClp(
           res.monto_total_conciliado
         )}.`
       );
       setMovimientosCartola([]);
       setArchivoCartolaNombre('');
-      await cargarDatos();
+      await Promise.all([cargarDatos(), onRefreshFinanzas?.()]);
     } catch (err: unknown) {
       setMensajeError(err instanceof Error ? err.message : 'No fue posible procesar la cartola BancoEstado.');
     } finally {
@@ -695,6 +772,10 @@ export default function ConciliacionBancariaPanel({
 
   const alertas60Dias = chequesTransito.filter((c) => c.alerta_60_dias).length;
   const montoTransitoTotal = chequesTransito.reduce((acc, c) => acc + c.monto_reembolso, 0);
+  const montoNominasPendientesTotal = nominasPendientes.reduce(
+    (acc, n) => acc + (n.monto_total_liquidado || 0),
+    0
+  );
 
   return (
     <div className="space-y-5">
@@ -1213,8 +1294,17 @@ export default function ConciliacionBancariaPanel({
       {/* SUB-TAB 2: CARTOLA BANCOESTADO Y CHEQUES EN TRÁNSITO */}
       {subTab === 'bancoestado' && (
         <div className="space-y-5">
-          {/* Resumen Cheques en Tránsito */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Resumen Cheques en Tránsito y Nóminas Masivas Pendientes */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="card-modern p-4">
+              <span className="text-xs text-slate-500 font-medium">Bonos Masivos Por Pagar</span>
+              <div className="text-xl font-extrabold text-indigo-700 tabular-nums mt-1">
+                {nominasPendientes.length} lote(s)
+              </div>
+              <span className="text-[11px] text-slate-500 tabular-nums">
+                Total: {formatClp(montoNominasPendientesTotal)}
+              </span>
+            </div>
             <div className="card-modern p-4">
               <span className="text-xs text-slate-500 font-medium">Cheques en Tránsito (Por Cobrar)</span>
               <div className="text-xl font-extrabold text-[#0c2b45] tabular-nums mt-1">
@@ -1222,7 +1312,7 @@ export default function ConciliacionBancariaPanel({
               </div>
             </div>
             <div className="card-modern p-4">
-              <span className="text-xs text-slate-500 font-medium">Monto Total en Tránsito</span>
+              <span className="text-xs text-slate-500 font-medium">Monto Cheques en Tránsito</span>
               <div className="text-xl font-extrabold text-[#006799] tabular-nums mt-1">
                 {formatClp(montoTransitoTotal)}
               </div>
@@ -1247,10 +1337,10 @@ export default function ConciliacionBancariaPanel({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Subir Cartola BancoEstado (Cruce Automático de Cheques)
+                    Subir Cartola BancoEstado (Cheques + Pagos Masivos de Bonos)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    El sistema cruza automáticamente por N° de Cheque y Monto exacto para marcar los reembolsos como Cobrados en Banco.
+                    Cruza automáticamente cheques de reembolso y lotes masivos de Bono Invierno / Navidad para pasarlos al estado <strong>PAGADO</strong>.
                   </p>
                 </div>
                 <button
@@ -1293,7 +1383,7 @@ export default function ConciliacionBancariaPanel({
                     onClick={handleConciliarCartola}
                     className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#166534] to-emerald-600 hover:opacity-95 text-white font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    {procesandoCartola ? 'Cruzando...' : 'Cruzar Cheques en Lote'}
+                    {procesandoCartola ? 'Cruzando...' : 'Cruzar Cartola en Lote'}
                   </button>
                 </div>
               </div>
@@ -1303,10 +1393,25 @@ export default function ConciliacionBancariaPanel({
                   <div className="font-bold text-slate-900">
                     Resultado del Cruce ({resultadoCartola.archivo_nombre}):{' '}
                     <span className="text-[#166534]">
-                      {resultadoCartola.total_cheques_conciliados} conciliado(s) por{' '}
+                      {resultadoCartola.total_cheques_conciliados} cheque(s) y{' '}
+                      {resultadoCartola.total_nominas_conciliadas || 0} nómina(s) masiva(s) por{' '}
                       {formatClp(resultadoCartola.monto_total_conciliado)}
                     </span>
                   </div>
+                  {resultadoCartola.nominas_conciliadas &&
+                    resultadoCartola.nominas_conciliadas.length > 0 && (
+                      <ul className="space-y-1 text-[11px] text-indigo-900 bg-indigo-50/70 p-2.5 rounded-lg border border-indigo-200">
+                        {resultadoCartola.nominas_conciliadas.map((n) => (
+                          <li key={n.nomina_id}>
+                            ✓ <span className="font-mono font-bold">{n.codigo}</span> — {n.titulo} (
+                            <strong>{n.socios_pagados} socios → PAGADO</strong>) por{' '}
+                            <span className="font-bold text-[#166534]">
+                              {formatClp(n.monto_total_pagado)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   {resultadoCartola.cheques_conciliados.length > 0 && (
                     <ul className="space-y-1 text-[11px] text-slate-700">
                       {resultadoCartola.cheques_conciliados.map((c) => (
@@ -1322,6 +1427,91 @@ export default function ConciliacionBancariaPanel({
               )}
             </div>
           )}
+
+          {/* Bandeja de Nóminas Masivas Pendientes de Pago en Cartola */}
+          <div className="card-modern overflow-hidden">
+            <div className="p-5 sm:px-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Nóminas Masivas de Bonos Pendientes de Pago (Invierno / Navidad)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Lotes emitidos desde Beneficios Sociales esperando cruce de pago bancario en Cartola BancoEstado.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 tabular-nums">
+                {nominasPendientes.length} pendiente(s)
+              </span>
+            </div>
+            {nominasPendientes.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No hay nóminas masivas de bonos pendientes de pago en este momento.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/80 text-slate-600 font-semibold">
+                      <th className="py-3 px-4">Código Lote y Bono</th>
+                      <th className="py-3 px-4">Período</th>
+                      <th className="py-3 px-4 text-right">Socios</th>
+                      <th className="py-3 px-4 text-right">Monto c/u</th>
+                      <th className="py-3 px-4 text-right">Total a Pagar</th>
+                      <th className="py-3 px-4 text-right">Excel / Plantilla</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {nominasPendientes.map((n) => (
+                      <tr key={n.nomina_id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4">
+                          <div className="font-mono font-bold text-indigo-900">{n.codigo}</div>
+                          <div className="text-slate-600">{n.titulo}</div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">{n.periodo}</td>
+                        <td className="py-3 px-4 text-right font-bold tabular-nums">
+                          {n.total_socios_beneficiados}
+                        </td>
+                        <td className="py-3 px-4 text-right tabular-nums">
+                          {formatClp(n.monto_unitario)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-extrabold text-[#0c2b45] tabular-nums">
+                          {formatClp(n.monto_total_liquidado)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                descargarArchivoNomina(
+                                  `/beneficios/nominas/${n.nomina_id}/excel`,
+                                  `Nomina_Pago_Masivo_${n.codigo}.csv`
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#166534] border border-emerald-200 font-semibold cursor-pointer"
+                            >
+                              Excel Pago
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                descargarArchivoNomina(
+                                  `/beneficios/nominas/${n.nomina_id}/plantilla-cartola`,
+                                  `Plantilla_Cartola_${n.codigo}.csv`
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                            >
+                              Plantilla Cartola
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
 
           {/* Tabla de Cheques en Tránsito */}
           <div className="card-modern overflow-hidden">

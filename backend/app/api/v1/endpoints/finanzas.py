@@ -20,6 +20,7 @@ from app.schemas.finanzas import (
     ConciliacionPlanillaOut,
     ConfirmarBorradorIn,
     HistorialAporteSocioOut,
+    NominaMasivaPendienteOut,
     Padron31DicOut,
     PagoAporteMensualOut,
     RegularizarAporteIn,
@@ -362,6 +363,27 @@ async def get_cheques_en_transito(
     db: AsyncSession = Depends(get_db),
 ):
     return await ConciliacionService.listar_cheques_en_transito(db)
+
+
+@router.get(
+    "/conciliacion/nominas-masivas-pendientes",
+    response_model=List[NominaMasivaPendienteOut],
+    summary="Listar nóminas masivas de bonos (Invierno / Navidad) pendientes de conciliación en BancoEstado",
+)
+async def get_nominas_masivas_pendientes(
+    _: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.AUDITOR,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    return await ConciliacionService.listar_nominas_masivas_pendientes(db)
 
 
 @router.post(

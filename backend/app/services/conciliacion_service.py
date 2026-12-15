@@ -6,13 +6,17 @@ from typing import Dict, List, Optional
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.models import (
     AuditLog,
     ConciliacionPlanilla,
+    DetalleNominaMasiva,
+    NominaMasiva,
     PagoAporteMensual,
     PagoReembolso,
+    SolicitudBeneficio,
     SolicitudReembolso,
     User,
     UserRole,
@@ -30,6 +34,8 @@ from app.schemas.finanzas import (
     ConfirmarBorradorIn,
     HistorialAporteSocioItemOut,
     HistorialAporteSocioOut,
+    NominaMasivaConciliadaOut,
+    NominaMasivaPendienteOut,
     PagoAporteMensualOut,
     RegularizarAporteIn,
 )
@@ -953,6 +959,35 @@ class ConciliacionService:
         return salida
 
     @classmethod
+    async def listar_nominas_masivas_pendientes(
+        cls, db: AsyncSession
+    ) -> List[NominaMasivaPendienteOut]:
+        """Lista las nóminas masivas (Bono Invierno / Navidad) pendientes de pago en cartola BancoEstado."""
+        nominas = (
+            await db.scalars(
+                select(NominaMasiva)
+                .where(NominaMasiva.estado.in_(("PENDIENTE_PAGO", "APROBADA_TESORERIA")))
+                .order_by(NominaMasiva.id.desc())
+            )
+        ).all()
+        return [
+            NominaMasivaPendienteOut(
+                nomina_id=n.id,
+                codigo=n.codigo or f"NOM-{n.id:04d}",
+                tipo_bono=n.tipo_bono,
+                titulo=n.titulo,
+                periodo=n.periodo,
+                total_socios_beneficiados=int(n.total_socios_beneficiados or 0),
+                monto_unitario=int(n.monto_unitario or 0),
+                monto_total_liquidado=int(n.monto_total_liquidado or 0),
+                estado=n.estado,
+                decreto_marco=n.decreto_marco,
+                created_at=n.created_at.strftime("%d-%m-%Y %H:%M") if n.created_at else "",
+            )
+            for n in nominas
+        ]
+
+    @classmethod
     async def conciliar_cartola_bancoestado(
         cls,
         db: AsyncSession,
@@ -960,7 +995,7 @@ class ConciliacionService:
         usuario: User,
         ip_origen: str = "127.0.0.1",
     ) -> CartolaConciliacionResultOut:
-        """Cruza movimientos de cartola BancoEstado por N° de Cheque y Monto para marcar cobros en lote."""
+        """Cruza movimientos de cartola BancoEstado contra cheques de reembolso y nóminas masivas de bonos."""
         stmt = (
             select(PagoReembolso, SolicitudReembolso, User)
             .join(SolicitudReembolso, PagoReembolso.solicitud_id == SolicitudReembolso.id)
@@ -976,16 +1011,44 @@ class ConciliacionService:
             if num_norm:
                 mapa_pendientes[(num_norm, int(sol.monto_reembolso))] = (pago, sol, socio)
 
+        # Cargar nóminas masivas pendientes de pago junto con sus detalles
+        nominas_pendientes = list(
+            (
+                await db.scalars(
+                    select(NominaMasiva)
+                    .where(NominaMasiva.estado.in_(("PENDIENTE_PAGO", "APROBADA_TESORERIA")))
+                    .options(selectinload(NominaMasiva.detalles))
+                    .order_by(NominaMasiva.id.asc())
+                )
+            ).all()
+        )
+
         conciliados: List[ChequeConciliadoOut] = []
+        nominas_conciliadas: List[NominaMasivaConciliadaOut] = []
+        nominas_cerradas_ids: set[int] = set()
         sin_coincidencia = 0
         monto_total = 0
         ahora = datetime.now(timezone.utc)
 
+        def _parse_fecha(raw: str) -> date:
+            if raw:
+                try:
+                    return date.fromisoformat(raw.strip()[:10])
+                except ValueError:
+                    pass
+            return date.today()
+
         for mov in payload.movimientos:
-            num_doc = _normalizar_numero_cheque(mov.numero_documento or "")
+            doc_raw = (mov.numero_documento or "").strip()
+            desc_raw = (mov.descripcion or "").strip()
+            monto_mov = int(mov.monto_cargo)
+            fecha_cobro_str = doc_date = _parse_fecha(mov.fecha).isoformat()
+
+            # 1. Intentar cruce por cheque de reembolso médico
+            num_doc = _normalizar_numero_cheque(doc_raw)
             if not num_doc:
-                num_doc = _extraer_cheque_de_texto(mov.descripcion)
-            clave = (num_doc, int(mov.monto_cargo))
+                num_doc = _extraer_cheque_de_texto(desc_raw)
+            clave = (num_doc, monto_mov)
             match = mapa_pendientes.pop(clave, None) if num_doc else None
             if match:
                 pago, sol, socio = match
@@ -999,11 +1062,153 @@ class ConciliacionService:
                         socio_nombre=socio.nombre_completo,
                         numero_cheque=pago.numero_cheque_o_transferencia,
                         monto_reembolso=int(sol.monto_reembolso),
-                        fecha_cobro_banco=mov.fecha or date.today().isoformat(),
+                        fecha_cobro_banco=fecha_cobro_str,
                     )
                 )
-            else:
-                sin_coincidencia += 1
+                continue
+
+            # 2. Intentar cruce por Lote Completo de Nómina Masiva (Invierno / Navidad)
+            doc_up = doc_raw.upper()
+            desc_up = desc_raw.upper()
+            nomina_match: Optional[NominaMasiva] = None
+
+            for nom in nominas_pendientes:
+                if nom.id in nominas_cerradas_ids:
+                    continue
+                cod_nom = (nom.codigo or f"NOM-{nom.id:04d}").upper()
+                cod_alt = f"NOM-{nom.id:04d}".upper()
+                coincide_codigo = (
+                    (doc_up and (cod_nom in doc_up or cod_alt in doc_up))
+                    or (desc_up and (cod_nom in desc_up or cod_alt in desc_up))
+                )
+                if coincide_codigo and monto_mov == int(nom.monto_total_liquidado or 0):
+                    nomina_match = nom
+                    break
+
+            # Fallback unívoco por monto total exacto si la cartola bancaria no trae el código interno del lote
+            if nomina_match is None and monto_mov > 0:
+                candidatas = [
+                    nom
+                    for nom in nominas_pendientes
+                    if nom.id not in nominas_cerradas_ids
+                    and int(nom.monto_total_liquidado or 0) == monto_mov
+                ]
+                if len(candidatas) == 1:
+                    nomina_match = candidatas[0]
+
+            if nomina_match is not None:
+                cod_nom = nomina_match.codigo or f"NOM-{nomina_match.id:04d}"
+                ref_banco = (doc_raw or cod_nom)[:100]
+                nomina_match.estado = "PAGADA"
+                nomina_match.comprobante_banco_ref = ref_banco
+                nomina_match.fecha_pago_banco = _parse_fecha(doc_date)
+                nomina_match.conciliado_por_id = usuario.id
+                nominas_cerradas_ids.add(nomina_match.id)
+
+                habilitados = [d for d in nomina_match.detalles if d.cumple_antiguedad]
+                for det in habilitados:
+                    det.estado_pago = "PAGADO"
+                    if doc_raw:
+                        det.numero_cheque = doc_raw[:60]
+
+                solicitudes_lote = (
+                    await db.scalars(
+                        select(SolicitudBeneficio).where(
+                            SolicitudBeneficio.nomina_masiva_id == nomina_match.id
+                        )
+                    )
+                ).all()
+                for sb in solicitudes_lote:
+                    sb.estado = "LIQUIDADO"
+                    sb.fecha_liquidacion = ahora
+                    sb.liquidado_por_id = usuario.id
+                    if doc_raw:
+                        sb.numero_cheque = doc_raw[:60]
+
+                monto_nom = int(nomina_match.monto_total_liquidado or 0)
+                monto_total += monto_nom
+                nominas_conciliadas.append(
+                    NominaMasivaConciliadaOut(
+                        nomina_id=nomina_match.id,
+                        codigo=cod_nom,
+                        titulo=nomina_match.titulo,
+                        periodo=nomina_match.periodo,
+                        socios_pagados=len(habilitados),
+                        monto_total_pagado=monto_nom,
+                        fecha_pago_banco=fecha_cobro_str,
+                        referencia_banco=ref_banco,
+                    )
+                )
+                continue
+
+            # 3. Intentar cruce por línea individual de nómina masiva (si pagaron 1 a 1 en cartola)
+            rut_desc_clean = _normalizar_rut(desc_raw)
+            detalle_match: Optional[tuple[NominaMasiva, DetalleNominaMasiva]] = None
+            for nom in nominas_pendientes:
+                if nom.id in nominas_cerradas_ids:
+                    continue
+                for det in nom.detalles:
+                    if not det.cumple_antiguedad or det.estado_pago == "PAGADO":
+                        continue
+                    if int(det.monto or 0) != monto_mov:
+                        continue
+                    ref_det = (det.numero_cheque or "").upper()
+                    rut_det = _normalizar_rut(det.rut)
+                    if (
+                        (ref_det and (ref_det in doc_up or ref_det in desc_up))
+                        or (rut_det and rut_det in rut_desc_clean)
+                    ):
+                        detalle_match = (nom, det)
+                        break
+                if detalle_match:
+                    break
+
+            if detalle_match is not None:
+                nom_p, det_p = detalle_match
+                det_p.estado_pago = "PAGADO"
+                if doc_raw:
+                    det_p.numero_cheque = doc_raw[:60]
+                if det_p.socio_id:
+                    sb_ind = await db.scalar(
+                        select(SolicitudBeneficio).where(
+                            SolicitudBeneficio.nomina_masiva_id == nom_p.id,
+                            SolicitudBeneficio.socio_id == det_p.socio_id,
+                        )
+                    )
+                    if sb_ind:
+                        sb_ind.estado = "LIQUIDADO"
+                        sb_ind.fecha_liquidacion = ahora
+                        sb_ind.liquidado_por_id = usuario.id
+                        if doc_raw:
+                            sb_ind.numero_cheque = doc_raw[:60]
+                monto_total += monto_mov
+
+                # Si se completaron todos los pagos de esa nómina, cerrarla automáticamente como PAGADA
+                pend_rest = [
+                    d for d in nom_p.detalles if d.cumple_antiguedad and d.estado_pago != "PAGADO"
+                ]
+                if not pend_rest:
+                    cod_nom = nom_p.codigo or f"NOM-{nom_p.id:04d}"
+                    nom_p.estado = "PAGADA"
+                    nom_p.comprobante_banco_ref = (doc_raw or cod_nom)[:100]
+                    nom_p.fecha_pago_banco = _parse_fecha(doc_date)
+                    nom_p.conciliado_por_id = usuario.id
+                    nominas_cerradas_ids.add(nom_p.id)
+                    nominas_conciliadas.append(
+                        NominaMasivaConciliadaOut(
+                            nomina_id=nom_p.id,
+                            codigo=cod_nom,
+                            titulo=nom_p.titulo,
+                            periodo=nom_p.periodo,
+                            socios_pagados=sum(1 for d in nom_p.detalles if d.cumple_antiguedad),
+                            monto_total_pagado=int(nom_p.monto_total_liquidado or 0),
+                            fecha_pago_banco=fecha_cobro_str,
+                            referencia_banco=nom_p.comprobante_banco_ref or cod_nom,
+                        )
+                    )
+                continue
+
+            sin_coincidencia += 1
 
         db.add(
             AuditLog(
@@ -1016,8 +1221,9 @@ class ConciliacionService:
                 recurso_tipo="CartolaBancoEstado",
                 recurso_id=payload.archivo_nombre[:60],
                 detalles=(
-                    f"Cartola {payload.archivo_nombre}: {len(conciliados)} cheque(s) conciliados "
-                    f"automáticamente por ${monto_total:,.0f} CLP ({sin_coincidencia} movimientos sin cruce)."
+                    f"Cartola {payload.archivo_nombre}: {len(conciliados)} cheque(s) de reembolso y "
+                    f"{len(nominas_conciliadas)} nómina(s) masiva(s) conciliadas a PAGADO por "
+                    f"${monto_total:,.0f} CLP ({sin_coincidencia} movimientos sin cruce)."
                 ),
                 ip_origen=ip_origen,
             )
@@ -1030,6 +1236,8 @@ class ConciliacionService:
             total_cheques_conciliados=len(conciliados),
             monto_total_conciliado=monto_total,
             cheques_conciliados=conciliados,
+            total_nominas_conciliadas=len(nominas_conciliadas),
+            nominas_conciliadas=nominas_conciliadas,
             sin_coincidencia=sin_coincidencia,
         )
 

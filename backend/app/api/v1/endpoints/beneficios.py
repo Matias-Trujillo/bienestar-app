@@ -8,9 +8,9 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File, Form
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import select, desc, func
+from sqlalchemy import or_, select, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -97,6 +97,7 @@ def _to_solicitud_out(s: SolicitudBeneficio, socio: Optional[User] = None) -> So
         numero_cheque=s.numero_cheque,
         banco_emisor=s.banco_emisor,
         fecha_liquidacion=s.fecha_liquidacion.strftime("%d-%m-%Y %H:%M") if s.fecha_liquidacion else None,
+        nomina_masiva_id=getattr(s, "nomina_masiva_id", None),
         created_at=s.created_at.strftime("%d-%m-%Y %H:%M") if s.created_at else datetime.now().strftime("%d-%m-%Y %H:%M"),
     )
 
@@ -204,8 +205,18 @@ async def get_solicitudes(
     query = select(SolicitudBeneficio).options(selectinload(SolicitudBeneficio.socio)).order_by(desc(SolicitudBeneficio.id))
     
     # Restricción de permisos: socio común o cuenta de 2 vistas operando en Vista Usuario ('socio') solo ve sus registros
+    # Opción 2-A: Los bonos masivos (Invierno/Navidad) no se muestran al socio mientras están pendientes de pago en banco
     if (user.rol == UserRole.SOCIO and not user.is_superuser) or modo == "socio":
-        query = query.where(SolicitudBeneficio.socio_id == user.id)
+        query = query.where(
+            SolicitudBeneficio.socio_id == user.id,
+            or_(
+                SolicitudBeneficio.estado == "LIQUIDADO",
+                (
+                    SolicitudBeneficio.nomina_masiva_id.is_(None)
+                    & SolicitudBeneficio.tipo_bono.notin_(("invierno", "navidad"))
+                ),
+            ),
+        )
     elif socio_id:
         query = query.where(SolicitudBeneficio.socio_id == socio_id)
         
@@ -373,25 +384,37 @@ async def simular_nomina_masiva(
     return await BeneficiosService.simular_nomina_masiva(db, req)
 
 
-@router.post("/nominas/ejecutar", summary="HU-06: Formalizar Nómina Masiva y Emitir Cheques para Tesorería")
+@router.post("/nominas/ejecutar", summary="HU-06: Emitir Nómina Masiva para Pago Bancario y Exportar Excel")
 async def ejecutar_nomina_masiva(
     req: EjecutarNominaRequest,
     user: User = Depends(require_roles(*ROLES_GESTION)),
     db: AsyncSession = Depends(get_db),
 ):
     """
-    HU-06: Formaliza el acuerdo de pago, genera la nómina para Tesorería con número de cheque
-    individual y registra automáticamente la información en la Hoja de Beneficios de cada socio.
+    HU-06: Emite el lote masivo en estado PENDIENTE_PAGO listo para descarga Excel/CSV
+    y posterior conciliación con Cartola BancoEstado en Finanzas.
     """
     nomina = await BeneficiosService.ejecutar_nomina_masiva(db, user, req)
+    codigo = nomina.codigo or f"NOM-{nomina.id:04d}"
     return {
         "id": nomina.id,
+        "nomina_id": nomina.id,
+        "codigo": codigo,
+        "tipo_bono": nomina.tipo_bono,
         "titulo": nomina.titulo,
         "periodo": nomina.periodo,
+        "porcentaje": nomina.porcentaje,
+        "monto_unitario": nomina.monto_unitario,
         "total_beneficiados": nomina.total_socios_beneficiados,
+        "total_socios_liquidados": nomina.total_socios_beneficiados,
+        "total_excluidos": nomina.total_socios_excluidos,
         "monto_total": nomina.monto_total_liquidado,
         "estado": nomina.estado,
-        "mensaje": f"Nómina '{nomina.titulo}' formalizada con éxito. Se asignaron {nomina.total_socios_beneficiados} cheques para Tesorería y se impactaron las Hojas de Beneficios individuales.",
+        "mensaje": (
+            f"Nómina masiva {codigo} ('{nomina.titulo}') generada en estado PENDIENTE DE PAGO: "
+            f"{nomina.total_socios_beneficiados} socios × ${nomina.monto_unitario:,.0f} = "
+            f"${nomina.monto_total_liquidado:,.0f} CLP. Descarga el Excel bancario y concilia el pago en Finanzas."
+        ),
     }
 
 
@@ -404,21 +427,72 @@ async def listar_nominas_masivas(
     return [
         {
             "id": n.id,
+            "codigo": n.codigo or f"NOM-{n.id:04d}",
             "tipo_bono": n.tipo_bono,
             "titulo": n.titulo,
             "periodo": n.periodo,
             "porcentaje": n.porcentaje,
             "sueldo_base_utilizado": n.sueldo_base_utilizado,
             "monto_unitario": n.monto_unitario,
+            "total_socios_evaluados": n.total_socios_evaluados,
             "total_socios_beneficiados": n.total_socios_beneficiados,
             "total_socios_excluidos": n.total_socios_excluidos,
             "monto_total_liquidado": n.monto_total_liquidado,
             "estado": n.estado,
             "decreto_marco": n.decreto_marco,
+            "acuerdo_directorio_acta": n.acuerdo_directorio_acta,
+            "comprobante_banco_ref": getattr(n, "comprobante_banco_ref", None),
+            "fecha_pago_banco": str(n.fecha_pago_banco) if getattr(n, "fecha_pago_banco", None) else None,
             "created_at": n.created_at.strftime("%d-%m-%Y %H:%M") if n.created_at else "",
         }
         for n in nominas
     ]
+
+
+@router.get("/nominas/{nomina_id}/excel", summary="Descargar Excel/CSV de Nómina Masiva para Pago Bancario")
+async def descargar_nomina_masiva_excel(
+    nomina_id: int,
+    user: User = Depends(require_roles(*ROLES_DIRECTIVA)),
+    db: AsyncSession = Depends(get_db),
+):
+    nombre, contenido = await BeneficiosService.exportar_nomina_pago_excel_csv(db, nomina_id)
+    return Response(
+        content=contenido,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{nombre}"',
+            "Content-Length": str(len(contenido)),
+        },
+    )
+
+
+@router.get("/nominas/{nomina_id}/plantilla-cartola", summary="Descargar Plantilla de Cartola BancoEstado para conciliar la nómina")
+async def descargar_plantilla_cartola_nomina(
+    nomina_id: int,
+    user: User = Depends(require_roles(*ROLES_DIRECTIVA)),
+    db: AsyncSession = Depends(get_db),
+):
+    nombre, contenido = await BeneficiosService.exportar_plantilla_cartola_nomina(db, nomina_id)
+    return Response(
+        content=contenido,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{nombre}"',
+            "Content-Length": str(len(contenido)),
+        },
+    )
+
+
+# [TEMPORAL_PRUEBAS] Quitar antes de la entrega final del proyecto
+@router.delete("/nominas/{nomina_id}", summary="[Modo Pruebas] Anular/revertir nómina masiva de bonos")
+async def delete_nomina_masiva_pruebas(
+    nomina_id: int,
+    user: User = Depends(
+        require_roles(UserRole.ADMIN, UserRole.SUPERUSUARIO, UserRole.PRESIDENTE, UserRole.TESORERO)
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    return await BeneficiosService.anular_nomina_masiva_pruebas(db, user, nomina_id)
 
 
 @router.get("/nominas/{nomina_id}", summary="Detalle de nómina masiva con desglose de socios y cheques")
@@ -434,13 +508,21 @@ async def get_nomina_masiva_detalle(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nómina no encontrada.")
     return {
         "id": nomina.id,
+        "codigo": nomina.codigo or f"NOM-{nomina.id:04d}",
         "tipo_bono": nomina.tipo_bono,
         "titulo": nomina.titulo,
         "periodo": nomina.periodo,
         "porcentaje": nomina.porcentaje,
         "monto_unitario": nomina.monto_unitario,
+        "total_socios_evaluados": nomina.total_socios_evaluados,
+        "total_socios_beneficiados": nomina.total_socios_beneficiados,
+        "total_socios_excluidos": nomina.total_socios_excluidos,
         "monto_total_liquidado": nomina.monto_total_liquidado,
+        "estado": nomina.estado,
         "decreto_marco": nomina.decreto_marco,
+        "acuerdo_directorio_acta": nomina.acuerdo_directorio_acta,
+        "comprobante_banco_ref": getattr(nomina, "comprobante_banco_ref", None),
+        "fecha_pago_banco": str(nomina.fecha_pago_banco) if getattr(nomina, "fecha_pago_banco", None) else None,
         "detalles": [
             {
                 "id": d.id,
@@ -524,7 +606,16 @@ async def get_movimientos_compat(
 ):
     stmt = (
         select(SolicitudBeneficio)
-        .where(SolicitudBeneficio.socio_id == user.id)
+        .where(
+            SolicitudBeneficio.socio_id == user.id,
+            or_(
+                SolicitudBeneficio.estado == "LIQUIDADO",
+                (
+                    SolicitudBeneficio.nomina_masiva_id.is_(None)
+                    & SolicitudBeneficio.tipo_bono.notin_(("invierno", "navidad"))
+                ),
+            ),
+        )
         .order_by(desc(SolicitudBeneficio.id))
         .limit(10)
     )

@@ -210,10 +210,37 @@ class ChequeConciliadoOut(BaseModel):
     fecha_cobro_banco: str
 
 
+class NominaMasivaPendienteOut(BaseModel):
+    nomina_id: int
+    codigo: str
+    tipo_bono: str
+    titulo: str
+    periodo: str
+    total_socios_beneficiados: int
+    monto_unitario: int
+    monto_total_liquidado: int
+    estado: str
+    decreto_marco: Optional[str] = None
+    created_at: str
+
+
+class NominaMasivaConciliadaOut(BaseModel):
+    nomina_id: int
+    codigo: str
+    titulo: str
+    periodo: str
+    socios_pagados: int
+    monto_total_pagado: int
+    fecha_pago_banco: str
+    referencia_banco: str = ""
+
+
 class CartolaConciliacionResultOut(BaseModel):
     archivo_nombre: str
     total_movimientos_leidos: int
     total_cheques_conciliados: int
     monto_total_conciliado: int
     cheques_conciliados: List[ChequeConciliadoOut]
+    total_nominas_conciliadas: int = 0
+    nominas_conciliadas: List[NominaMasivaConciliadaOut] = []
     sin_coincidencia: int

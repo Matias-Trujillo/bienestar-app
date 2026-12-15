@@ -3,14 +3,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Scale } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { fetchFromApi, subirArchivoApi } from '@/lib/api';
+import { API_BASE_URL, fetchFromApi, subirArchivoApi } from '@/lib/api';
 import { formatCurrency, getErrorMessage } from '@/lib/utils';
 import {
   BonoCatalogoItem,
   CatalogoBeneficios,
   SolicitudBeneficio,
   SimularNominaResponse,
-  SimularNominaItem,
+  NominaMasivaResumen,
   ExportarTesoreriaData,
   EjecutarNominaResponse,
   FormPostulacionBono,
@@ -91,9 +91,11 @@ export default function BeneficiosPage() {
   // Estados nómina masiva
   const [tipoBonoMasivo, setTipoBonoMasivo] = useState<'invierno' | 'navidad'>('invierno');
   const [porcentajeNavidad, setPorcentajeNavidad] = useState<number>(12.5);
+  const [incluirDirectiva, setIncluirDirectiva] = useState<boolean>(false);
   const [decretoMarco, setDecretoMarco] = useState<string>('DEC-ALC-774/2026 (Decreto Marco Bono Invierno)');
   const [actaDirectorio, setActaDirectorio] = useState<string>('Acta Directorio N° 05/2026');
   const [simulacionResult, setSimulacionResult] = useState<SimularNominaResponse | null>(null);
+  const [nominasEmitidas, setNominasEmitidas] = useState<NominaMasivaResumen[]>([]);
   const [isSimulando, setIsSimulando] = useState<boolean>(false);
   const [isEjecutando, setIsEjecutando] = useState<boolean>(false);
   const [baseG15Nueva, setBaseG15Nueva] = useState<number>(750000);
@@ -135,12 +137,18 @@ export default function BeneficiosPage() {
       setBaseG15Nueva(catRes.sueldo_base_grado_15);
 
       if (esDirectivaOAdmin && token) {
-        try {
-          const paramsRes = await fetchFromApi<{ sueldo_base_grado_15: number; bono_navidad_porcentaje: number }>('/beneficios/parametros', { headers: authHeaders });
-          if (paramsRes.bono_navidad_porcentaje) {
-            setPorcentajeNavidad(paramsRes.bono_navidad_porcentaje);
-          }
-        } catch (_err: unknown) {}
+        const [paramsRes, nominasRes] = await Promise.allSettled([
+          fetchFromApi<{ sueldo_base_grado_15: number; bono_navidad_porcentaje: number }>('/beneficios/parametros', { headers: authHeaders }),
+          fetchFromApi<NominaMasivaResumen[]>('/beneficios/nominas', { headers: authHeaders }),
+        ]);
+        if (paramsRes.status === 'fulfilled' && paramsRes.value.bono_navidad_porcentaje) {
+          setPorcentajeNavidad(paramsRes.value.bono_navidad_porcentaje);
+        }
+        if (nominasRes.status === 'fulfilled' && Array.isArray(nominasRes.value)) {
+          setNominasEmitidas(nominasRes.value);
+        }
+      } else {
+        setNominasEmitidas([]);
       }
     } catch (err: unknown) {
       console.error('Error al cargar datos:', err);
@@ -299,8 +307,12 @@ export default function BeneficiosPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const periodo = tipo === 'invierno' ? 'Julio 2026' : 'Diciembre 2026';
-      const dec = tipo === 'invierno' ? 'DEC-ALC-774/2026 (Bono Invierno Municipal)' : 'DEC-ALC-1290/2026 (Acuerdo Presupuestario Navidad)';
+      const anioActual = new Date().getFullYear();
+      const periodo = tipo === 'invierno' ? `Julio ${anioActual}` : `Diciembre ${anioActual}`;
+      const dec =
+        tipo === 'invierno'
+          ? `DEC-ALC-774/${anioActual} (Bono Invierno Municipal)`
+          : `DEC-ALC-1290/${anioActual} (Acuerdo Presupuestario Navidad)`;
       setDecretoMarco(dec);
 
       const payload = {
@@ -308,6 +320,7 @@ export default function BeneficiosPage() {
         periodo,
         porcentaje: tipo === 'navidad' ? porcentajeNavidad : 15.0,
         decreto_marco: dec,
+        incluir_directiva: incluirDirectiva,
       };
 
       const resp = await fetchFromApi<SimularNominaResponse>('/beneficios/nominas/simular', {
@@ -318,10 +331,10 @@ export default function BeneficiosPage() {
 
       setSimulacionResult(resp);
       setSuccessMsg(
-        `Simulación exitosa: ${resp.total_socios_beneficiados} socios cumplen requisito de permanencia (>= 6 meses). Monto total: ${formatCurrency(resp.monto_total_requerido)}.`
+        `Resumen calculado: ${resp.total_socios_beneficiados} socios habilitados (≥ 6 meses) × ${formatCurrency(resp.monto_unitario)} = ${formatCurrency(resp.monto_total_requerido)}.`
       );
     } catch (err: unknown) {
-      setErrorMsg(getErrorMessage(err) || 'Error al simular la nómina masiva.');
+      setErrorMsg(getErrorMessage(err) || 'Error al calcular la nómina masiva.');
     } finally {
       setIsSimulando(false);
     }
@@ -341,7 +354,9 @@ export default function BeneficiosPage() {
         porcentaje: simulacionResult.porcentaje_aplicado,
         decreto_marco: decretoMarco,
         acuerdo_directorio_acta: actaDirectorio,
+        metodo_pago: 'Transferencia Masiva',
         banco_emisor: 'BancoEstado',
+        incluir_directiva: incluirDirectiva,
         detalles: simulacionResult.items,
       };
 
@@ -351,68 +366,64 @@ export default function BeneficiosPage() {
         body: JSON.stringify(payload),
       });
 
-      setSuccessMsg(resp.mensaje || '¡Nómina formalizada y cheques asignados con éxito!');
+      setSuccessMsg(resp.mensaje || 'Nómina masiva emitida en estado Pendiente de Pago.');
       setModalExportarTesoreria({
+        nomina_id: resp.id ?? resp.nomina_id,
+        codigo: resp.codigo,
         titulo: simulacionResult.titulo,
         periodo: simulacionResult.periodo,
+        monto_unitario: resp.monto_unitario ?? simulacionResult.monto_unitario,
         items: simulacionResult.items.filter((i) => i.cumple_antiguedad),
-        totalMonto: simulacionResult.monto_total_requerido,
+        totalMonto: resp.monto_total ?? simulacionResult.monto_total_requerido,
         decreto: decretoMarco,
+        estado: resp.estado,
       });
       setSimulacionResult(null);
       await cargarDatos();
     } catch (err: unknown) {
-      setErrorMsg(getErrorMessage(err) || 'Error al formalizar la nómina masiva.');
+      setErrorMsg(getErrorMessage(err) || 'Error al emitir la nómina masiva.');
     } finally {
       setIsEjecutando(false);
     }
   };
 
-  const handleSubirPlanillaCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const descargarCsvAutenticado = async (endpoint: string, fallbackFilename: string) => {
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`${API_BASE_URL}${endpoint}`, { headers: authHeaders });
+      if (!res.ok) {
+        throw new Error(await res.text() || 'No fue posible descargar el archivo.');
+      }
+      const disp = res.headers.get('Content-Disposition') || '';
+      const match = disp.match(/filename="?([^"]+)"?/i);
+      const filename = match?.[1] || fallbackFilename;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setErrorMsg(getErrorMessage(err) || 'Error al descargar el archivo Excel/CSV.');
+    }
+  };
+
+  // [TEMPORAL_PRUEBAS] Quitar antes de la entrega final del proyecto
+  const handleAnularNominaPruebas = async (nominaId: number) => {
     setErrorMsg(null);
     setSuccessMsg(null);
-
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
-      const res = await fetch(`${API_URL}/beneficios/cargar-planilla-csv`, {
-        method: 'POST',
+      const res = await fetchFromApi<{ codigo: string; titulo: string }>(`/beneficios/nominas/${nominaId}`, {
+        method: 'DELETE',
         headers: authHeaders,
-        body: formData,
       });
-
-      if (!res.ok) {
-        const errorText = await res.text();
-        throw new Error(errorText || 'Error al procesar la planilla.');
-      }
-
-      const items: SimularNominaItem[] = await res.json();
-      const beneficiados = items.filter((i) => i.cumple_antiguedad);
-      const baseG15 = catalogo?.sueldo_base_grado_15 || 750000;
-      const montoTot = beneficiados.reduce((acc, i) => acc + i.monto, 0);
-
-      setSimulacionResult({
-        tipo_bono: tipoBonoMasivo,
-        titulo: `Nómina Cargada desde Planilla (${file.name})`,
-        periodo: 'Período Activo 2026',
-        porcentaje_aplicado: 15.0,
-        sueldo_base_utilizado: baseG15,
-        monto_unitario: Math.round(baseG15 * 0.15),
-        total_socios_evaluados: items.length,
-        total_socios_beneficiados: beneficiados.length,
-        total_socios_excluidos: items.length - beneficiados.length,
-        monto_total_requerido: montoTot,
-        decreto_marco: 'DEC-ALC-PLANILLA/2026',
-        items,
-      });
-
-      setSuccessMsg(`Planilla procesada con éxito: ${items.length} filas analizadas, ${beneficiados.length} habilitadas para liquidación.`);
+      setSuccessMsg(`[Modo Pruebas] Nómina masiva ${res.codigo} (${res.titulo}) revertida correctamente.`);
+      await cargarDatos();
     } catch (err: unknown) {
-      setErrorMsg(getErrorMessage(err) || 'Error al procesar el archivo CSV.');
+      setErrorMsg(getErrorMessage(err) || 'No fue posible revertir la nómina de pruebas.');
     }
   };
 
@@ -434,25 +445,6 @@ export default function BeneficiosPage() {
     } catch (err: unknown) {
       setErrorMsg(getErrorMessage(err) || 'Error al actualizar parámetro.');
     }
-  };
-
-  const handleDescargarPlantillaCSV = () => {
-    const csvContent =
-      'RUN,Nombres,Apellidos,Decreto,FechaDecreto\n' +
-      '15.489.123-4,Carlos,Valenzuela Morales,DEC-ALC-774/2026,2026-07-20\n' +
-      '18.765.432-7,Javiera,Herrera Tapia,DEC-ALC-774/2026,2026-07-20\n' +
-      '12.345.678-5,María Elena,Soto Pérez,DEC-ALC-774/2026,2026-07-20\n' +
-      '13.456.789-9,Patricia,Fuentes Rojas,DEC-ALC-774/2026,2026-07-20\n' +
-      '19.876.543-0,Felipe,Morales Sandoval,DEC-ALC-774/2026,2026-07-20\n';
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', 'Plantilla_Nomina_Bonos_Peralillo.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
   };
 
   const antiguedadMesesActual = user?.mesesAntiguedad ?? 0;
@@ -588,18 +580,32 @@ export default function BeneficiosPage() {
           setTipoBonoMasivo={setTipoBonoMasivo}
           porcentajeNavidad={porcentajeNavidad}
           setPorcentajeNavidad={setPorcentajeNavidad}
+          incluirDirectiva={incluirDirectiva}
+          setIncluirDirectiva={setIncluirDirectiva}
           decretoMarco={decretoMarco}
           setDecretoMarco={setDecretoMarco}
           actaDirectorio={actaDirectorio}
           setActaDirectorio={setActaDirectorio}
           simulacionResult={simulacionResult}
           setSimulacionResult={setSimulacionResult}
+          nominasEmitidas={nominasEmitidas}
           isSimulando={isSimulando}
           isEjecutando={isEjecutando}
           onSimularNomina={handleSimularNomina}
           onEjecutarNomina={handleEjecutarNomina}
-          onSubirPlanillaCSV={handleSubirPlanillaCSV}
-          onDescargarPlantillaCSV={handleDescargarPlantillaCSV}
+          onDescargarExcelNomina={(nominaId) =>
+            descargarCsvAutenticado(
+              `/beneficios/nominas/${nominaId}/excel`,
+              `Nomina_Pago_Masivo_${nominaId}.csv`
+            )
+          }
+          onDescargarPlantillaCartolaNomina={(nominaId) =>
+            descargarCsvAutenticado(
+              `/beneficios/nominas/${nominaId}/plantilla-cartola`,
+              `Plantilla_Cartola_Nomina_${nominaId}.csv`
+            )
+          }
+          onAnularNominaPruebas={handleAnularNominaPruebas}
         />
       )}
 
@@ -642,6 +648,12 @@ export default function BeneficiosPage() {
 
         modalExportarTesoreria={modalExportarTesoreria}
         setModalExportarTesoreria={setModalExportarTesoreria}
+        onDescargarExcelNomina={(nominaId) =>
+          descargarCsvAutenticado(
+            `/beneficios/nominas/${nominaId}/excel`,
+            `Nomina_Pago_Masivo_${nominaId}.csv`
+          )
+        }
       />
 
       {/* Modal Institucional de Carencia en Beneficios Sociales (< 6 Meses) */}

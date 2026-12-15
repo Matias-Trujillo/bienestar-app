@@ -116,6 +116,7 @@ class SolicitudBeneficioOut(BaseModel):
     numero_cheque: Optional[str] = None
     banco_emisor: Optional[str] = None
     fecha_liquidacion: Optional[str] = None
+    nomina_masiva_id: Optional[int] = None
     created_at: str
 
 
@@ -152,6 +153,10 @@ class SimularNominaRequest(BaseModel):
     periodo: str = Field(..., description="Ej: 'Julio 2026' o 'Diciembre 2026'")
     porcentaje: Optional[float] = Field(None, description="Entre 10.0 y 15.0 para Navidad; 15.0 para Invierno")
     decreto_marco: Optional[str] = None
+    incluir_directiva: bool = Field(
+        default=False,
+        description="False = solo cuentas rol Socio (Opción 1-A); True = incluye además Directiva/Admin >= 6 meses",
+    )
 
 
 class SimularNominaResponse(BaseModel):
@@ -166,6 +171,7 @@ class SimularNominaResponse(BaseModel):
     total_socios_excluidos: int
     monto_total_requerido: int
     decreto_marco: Optional[str] = None
+    incluir_directiva: bool = False
     items: List[SimularNominaItem]
 
 
@@ -177,7 +183,9 @@ class EjecutarNominaRequest(BaseModel):
     decreto_marco: Optional[str] = None
     acuerdo_directorio_acta: Optional[str] = None
     correlativo_cheque_inicial: Optional[int] = None
+    metodo_pago: str = "Transferencia Masiva"
     banco_emisor: str = "BancoEstado"
+    incluir_directiva: bool = False
     detalles: List[SimularNominaItem]
 
 

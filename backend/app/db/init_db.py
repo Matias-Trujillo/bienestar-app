@@ -186,6 +186,11 @@ async def _ejecutar_init_db() -> None:
             "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS sueldo_base_estimado_rrhh INTEGER;",
             "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS cambio_detectado BOOLEAN NOT NULL DEFAULT FALSE;",
             "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS antiguedad_aplicada BOOLEAN NOT NULL DEFAULT FALSE;",
+            "ALTER TABLE IF EXISTS nominas_masivas ADD COLUMN IF NOT EXISTS codigo VARCHAR(40);",
+            "ALTER TABLE IF EXISTS nominas_masivas ADD COLUMN IF NOT EXISTS comprobante_banco_ref VARCHAR(100);",
+            "ALTER TABLE IF EXISTS nominas_masivas ADD COLUMN IF NOT EXISTS fecha_pago_banco DATE;",
+            "ALTER TABLE IF EXISTS nominas_masivas ADD COLUMN IF NOT EXISTS conciliado_por_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL;",
+            "ALTER TABLE IF EXISTS solicitudes_beneficio ADD COLUMN IF NOT EXISTS nomina_masiva_id INTEGER REFERENCES nominas_masivas(id) ON DELETE SET NULL;",
         ]
         for sql in nuevas_columnas:
             await conn.execute(text(sql))
@@ -510,6 +515,8 @@ async def _ejecutar_init_db() -> None:
                 "UPDATE parametros_sistema SET valor = '' WHERE clave = 'SMTP_PASSWORD' AND valor = 'xgsnewzymyqjumgc';",
                 "ALTER TABLE IF EXISTS perfiles_talento_vecino ADD COLUMN IF NOT EXISTS oferta_id INTEGER;",
                 "ALTER TABLE IF EXISTS perfiles_talento_vecino ADD COLUMN IF NOT EXISTS oferta_titulo VARCHAR(180);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_nominas_masivas_codigo ON nominas_masivas(codigo) WHERE codigo IS NOT NULL;",
+                "UPDATE nominas_masivas SET codigo = 'MAS-' || UPPER(SUBSTRING(COALESCE(tipo_bono, 'BON') FROM 1 FOR 3)) || '-' || LPAD(id::text, 4, '0') WHERE codigo IS NULL;",
             ]
             for b_sql in backfill_sqls:
                 await db.execute(text(b_sql))
