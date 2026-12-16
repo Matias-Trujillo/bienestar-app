@@ -788,9 +788,9 @@ class BeneficiosService:
         cls, db: AsyncSession, req: SimularNominaRequest
     ) -> SimularNominaResponse:
         """
-        HU-06: Simula la nómina de bonos de calendario (Invierno 15% o Navidad 10%-15%),
-        filtrando socios activos con >= 6 meses de permanencia.
-        Por defecto (Opción 1-A) incluye solo rol SOCIO; con `incluir_directiva=True` incluye también Directiva/Admin.
+        HU-06: Simula la nómina de bonos de calendario (Invierno o Navidad),
+        evaluando a todos los socios activos >= 6 meses (incluyendo roles de Directiva y Administración;
+        solo excluye la cuenta técnica SUPERUSUARIO).
         """
         base_g15 = await cls.get_sueldo_base_grado_15(db)
         anio_ref = (re.search(r"(20\d{2})", req.periodo or "") or [None])[0]
@@ -831,12 +831,11 @@ class BeneficiosService:
             
         monto_unitario = int(round(base_g15 * (porcentaje / 100.0)))
         
-        # Obtener socios habilitados según alcance seleccionado (Opción 1-A)
-        stmt_usuarios = select(User).where(User.is_active == True)  # noqa: E712
-        if req.incluir_directiva:
-            stmt_usuarios = stmt_usuarios.where(User.rol != UserRole.SUPERUSUARIO)
-        else:
-            stmt_usuarios = stmt_usuarios.where(User.rol == UserRole.SOCIO)
+        # Incluir a todos los funcionarios/socios activos (SOCIO + Directiva/Admin), excluyendo solo cuenta técnica SUPERUSUARIO
+        stmt_usuarios = select(User).where(
+            User.is_active == True,  # noqa: E712
+            User.rol != UserRole.SUPERUSUARIO,
+        )
         usuarios = (await db.scalars(stmt_usuarios.order_by(User.nombre_completo.asc(), User.id.asc()))).all()
         
         items: List[SimularNominaItem] = []
@@ -904,7 +903,7 @@ class BeneficiosService:
             total_socios_excluidos=excluidos,
             monto_total_requerido=total_requerido,
             decreto_marco=decreto_default,
-            incluir_directiva=req.incluir_directiva,
+            incluir_directiva=True,
             saldo_caja_disponible=saldo_caja,
             saldo_proyectado=saldo_proyectado,
             fondos_suficientes=(saldo_proyectado >= 0),

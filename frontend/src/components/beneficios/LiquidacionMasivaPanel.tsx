@@ -21,8 +21,6 @@ interface LiquidacionMasivaPanelProps {
   porcentajeNavidad: number;
   setPorcentajeNavidad: (val: number) => void;
   sueldoBaseG15?: number;
-  incluirDirectiva: boolean;
-  setIncluirDirectiva: (val: boolean) => void;
   decretoMarco: string;
   setDecretoMarco: (val: string) => void;
   actaDirectorio: string;
@@ -45,8 +43,6 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
   porcentajeNavidad,
   setPorcentajeNavidad,
   sueldoBaseG15 = 750000,
-  incluirDirectiva,
-  setIncluirDirectiva,
   decretoMarco,
   setDecretoMarco,
   actaDirectorio,
@@ -102,19 +98,13 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
               Generación Masiva de Bonos de Calendario y Pago Bancario
             </h2>
             <p className="text-xs text-slate-500 max-w-3xl mt-1 leading-relaxed">
-              Los socios no tramitan estos bonos en su portal. La Municipalidad genera el masivo en 1 clic, revisa el resumen (socios beneficiados, monto por usuario y monto total) y luego entra a <strong>Finanzas → Por Pagar</strong> para descargar el Excel oficial (.xlsx) y liquidar las transferencias.
+              Los socios no tramitan estos bonos en su portal. La Municipalidad genera el masivo en 1 clic para todos los socios activos habilitados (incluyendo Directiva y Administración ≥ 6m), revisa el resumen y luego entra a <strong>Finanzas → Pagos Bancarios y Por Pagar</strong> para descargar el Excel oficial (.xlsx) y liquidar las transferencias.
             </p>
           </div>
 
-          <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer shrink-0">
-            <input
-              type="checkbox"
-              checked={incluirDirectiva}
-              onChange={(e) => setIncluirDirectiva(e.target.checked)}
-              className="rounded border-slate-300 text-[#006799] focus:ring-[#006799]"
-            />
-            <span>Incluir Directiva / Admin (≥ 6m)</span>
-          </label>
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 shrink-0">
+            ✓ Todos los socios activos y Admin/Directiva (≥ 6m)
+          </span>
         </div>
 
         {/* Selector de Escenario */}

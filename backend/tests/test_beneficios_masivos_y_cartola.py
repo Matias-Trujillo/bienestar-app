@@ -33,35 +33,39 @@ async def test_flujo_completo_bono_navidad_masivo_excel_y_cartola_pagado(
     usuario_admin: User,
     param_grado_15: ParametroSistema,
 ) -> None:
-    """Valida: 1) Solo rol SOCIO por defecto, 2) PENDIENTE_PAGO oculto al socio, 3) Excel, 4) Cartola -> PAGADA/LIQUIDADO."""
-    # 1. Simular Bono de Navidad (12.5% G15 = $93.750) con Opción 1-A (solo socios)
+    """Valida: 1) Inclusión automática de Socios + Directiva/Admin (excluye solo SUPERUSUARIO), 2) PENDIENTE_PAGO oculto al socio, 3) Excel, 4) Cartola -> PAGADA/LIQUIDADO."""
+    # Crear un SUPERUSUARIO técnico para confirmar que es el único excluido del bono masivo
+    super_tech = User(
+        rut="19.999.999-2",
+        email="root.ti@mperalillo.cl",
+        nombre_completo="Soporte Root TI",
+        hashed_password="hash_root_dummy",
+        rol=UserRole.SUPERUSUARIO,
+        is_superuser=True,
+        is_active=True,
+        departamento="TI",
+        meses_antiguedad=120,
+    )
+    db_session.add(super_tech)
+    await db_session.commit()
+
+    # 1. Simular Bono de Navidad (12.5% G15 = $93.750): incluye automáticamente a socio_habilitado y usuario_admin
     sim = await BeneficiosService.simular_nomina_masiva(
         db_session,
         SimularNominaRequest(
             tipo_bono="navidad",
             periodo="Diciembre 2026",
             porcentaje=12.5,
-            incluir_directiva=False,
         ),
     )
-    assert sim.total_socios_evaluados == 2  # socio_habilitado y socio_nuevo (no usuario_admin)
-    assert sim.total_socios_beneficiados == 1
-    assert sim.total_socios_excluidos == 1
+    assert sim.incluir_directiva is True
+    assert sim.total_socios_evaluados == 3  # socio_habilitado, socio_nuevo y usuario_admin (no SUPERUSUARIO)
+    assert sim.total_socios_beneficiados == 2  # socio_habilitado y usuario_admin (>= 6 meses)
+    assert sim.total_socios_excluidos == 1  # socio_nuevo (< 6 meses)
     assert sim.monto_unitario == 93750
-    assert sim.monto_total_requerido == 93750
-
-    # Si incluir_directiva=True, incluye también a usuario_admin (>= 6 meses)
-    sim_con_dir = await BeneficiosService.simular_nomina_masiva(
-        db_session,
-        SimularNominaRequest(
-            tipo_bono="navidad",
-            periodo="Diciembre 2026",
-            porcentaje=12.5,
-            incluir_directiva=True,
-        ),
-    )
-    assert sim_con_dir.total_socios_evaluados == 3
-    assert sim_con_dir.total_socios_beneficiados == 2
+    assert sim.monto_total_requerido == 187500
+    assert all(it.socio_id != super_tech.id for it in sim.items)
+    assert any(it.socio_id == usuario_admin.id and it.cumple_antiguedad for it in sim.items)
 
     # 2. Emitir nómina masiva en estado PENDIENTE_PAGO
     nomina = await BeneficiosService.ejecutar_nomina_masiva(
@@ -79,7 +83,7 @@ async def test_flujo_completo_bono_navidad_masivo_excel_y_cartola_pagado(
     )
     assert nomina.codigo is not None and nomina.codigo.startswith("MAS-NAV-2026-")
     assert nomina.estado == "PENDIENTE_PAGO"
-    assert nomina.monto_total_liquidado == 93750
+    assert nomina.monto_total_liquidado == 187500
 
     # Prevenir duplicado del mismo tipo_bono + periodo -> HTTP 409
     with pytest.raises(HTTPException) as exc_dup:
@@ -116,7 +120,7 @@ async def test_flujo_completo_bono_navidad_masivo_excel_y_cartola_pagado(
     pendientes_fin = await ConciliacionService.listar_nominas_masivas_pendientes(db_session)
     assert len(pendientes_fin) == 1
     assert pendientes_fin[0].codigo == nomina.codigo
-    assert pendientes_fin[0].monto_total_liquidado == 93750
+    assert pendientes_fin[0].monto_total_liquidado == 187500
 
     # 3. Exportar Excel/CSV bancario y verificar contenido
     nombre_csv, bytes_csv = await BeneficiosService.exportar_nomina_pago_excel_csv(
@@ -128,17 +132,17 @@ async def test_flujo_completo_bono_navidad_masivo_excel_y_cartola_pagado(
     assert "93750" in texto_csv
     assert "PENDIENTE_PAGO" in texto_csv
 
-    # 4. Subir Cartola BancoEstado en Finanzas por el monto exacto y código del lote -> PAGADA / LIQUIDADO
+    # 4. Subir Cartola en Finanzas por el monto exacto y código del lote -> PAGADA / LIQUIDADO
     cartola_res = await ConciliacionService.conciliar_cartola_bancoestado(
         db_session,
         CartolaBancoEstadoIn(
-            archivo_nombre="Cartola_Dic2026_BancoEstado.csv",
+            archivo_nombre="Cartola_Dic2026_Bancos.csv",
             movimientos=[
                 MovimientoCartolaIn(
                     fecha=date.today().isoformat(),
                     descripcion=f"TRANSFERENCIA MASIVA {nomina.codigo} BONO NAVIDAD",
                     numero_documento=nomina.codigo,
-                    monto_cargo=93750,
+                    monto_cargo=187500,
                 )
             ],
         ),
@@ -146,7 +150,7 @@ async def test_flujo_completo_bono_navidad_masivo_excel_y_cartola_pagado(
         ip_origen="10.0.0.5",
     )
     assert cartola_res.total_nominas_conciliadas == 1
-    assert cartola_res.monto_total_conciliado == 93750
+    assert cartola_res.monto_total_conciliado == 187500
     assert cartola_res.sin_coincidencia == 0
     assert cartola_res.nominas_conciliadas[0].codigo == nomina.codigo
 
@@ -201,9 +205,9 @@ async def test_bono_invierno_cruce_individual_cartola_y_reversion_pruebas(
         db_session,
         SimularNominaRequest(tipo_bono="invierno", periodo="Julio 2026"),
     )
-    assert sim.total_socios_beneficiados == 2
+    assert sim.total_socios_beneficiados == 3
     assert sim.monto_unitario == 112500
-    assert sim.monto_total_requerido == 225000
+    assert sim.monto_total_requerido == 337500
 
     nomina = await BeneficiosService.ejecutar_nomina_masiva(
         db_session,
@@ -217,7 +221,7 @@ async def test_bono_invierno_cruce_individual_cartola_y_reversion_pruebas(
         ),
     )
 
-    # Conciliar socio 1 en una primera cartola y socio 2 en la siguiente (por RUN + monto unitario)
+    # Conciliar socios 1 y 2 primero, y al directivo usuario_admin en la cartola final (por RUN + monto unitario)
     res_parcial = await ConciliacionService.conciliar_cartola_bancoestado(
         db_session,
         CartolaBancoEstadoIn(
@@ -225,16 +229,22 @@ async def test_bono_invierno_cruce_individual_cartola_y_reversion_pruebas(
             movimientos=[
                 MovimientoCartolaIn(
                     fecha=date.today().isoformat(),
-                    descripcion=f"TRF BANCOESTADO RUT {socio_habilitado.rut}",
+                    descripcion=f"TRF BANCO RUT {socio_habilitado.rut}",
                     numero_documento="OP-101",
                     monto_cargo=112500,
-                )
+                ),
+                MovimientoCartolaIn(
+                    fecha=date.today().isoformat(),
+                    descripcion=f"TRF BANCO RUT {socio2.rut}",
+                    numero_documento="OP-102",
+                    monto_cargo=112500,
+                ),
             ],
         ),
         usuario_admin,
     )
     assert res_parcial.sin_coincidencia == 0
-    assert res_parcial.total_nominas_conciliadas == 0  # Falta socio 2
+    assert res_parcial.total_nominas_conciliadas == 0  # Falta usuario_admin
     await db_session.refresh(nomina)
     assert nomina.estado == "PENDIENTE_PAGO"
 
@@ -245,8 +255,8 @@ async def test_bono_invierno_cruce_individual_cartola_y_reversion_pruebas(
             movimientos=[
                 MovimientoCartolaIn(
                     fecha=date.today().isoformat(),
-                    descripcion=f"TRF BANCOESTADO RUT {socio2.rut}",
-                    numero_documento="OP-102",
+                    descripcion=f"TRF BANCO RUT {usuario_admin.rut}",
+                    numero_documento="OP-103",
                     monto_cargo=112500,
                 )
             ],

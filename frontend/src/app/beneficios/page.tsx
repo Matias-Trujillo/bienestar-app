@@ -105,7 +105,6 @@ export default function BeneficiosPage() {
   const [tipoBonoMasivo, setTipoBonoMasivo] = useState<'invierno' | 'navidad'>('invierno');
   const [porcentajeInvierno, setPorcentajeInvierno] = useState<number>(15.0);
   const [porcentajeNavidad, setPorcentajeNavidad] = useState<number>(12.5);
-  const [incluirDirectiva, setIncluirDirectiva] = useState<boolean>(false);
   const [decretoMarco, setDecretoMarco] = useState<string>(`DEC-ALC-774/${anioActualBeneficios} (Decreto Marco Bono Invierno)`);
   const [actaDirectorio, setActaDirectorio] = useState<string>(`Acta Directorio N° 05/${anioActualBeneficios}`);
   const [simulacionResult, setSimulacionResult] = useState<SimularNominaResponse | null>(null);
@@ -343,7 +342,7 @@ export default function BeneficiosPage() {
         periodo,
         porcentaje: tipo === 'navidad' ? porcentajeNavidad : porcentajeInvierno,
         decreto_marco: dec,
-        incluir_directiva: incluirDirectiva,
+        incluir_directiva: true,
       };
 
       const resp = await fetchFromApi<SimularNominaResponse>('/beneficios/nominas/simular', {
@@ -379,7 +378,7 @@ export default function BeneficiosPage() {
         acuerdo_directorio_acta: actaDirectorio,
         metodo_pago: 'Transferencia Masiva',
         banco_emisor: 'Banco',
-        incluir_directiva: incluirDirectiva,
+        incluir_directiva: true,
         confirmar_con_deficit: simulacionResult.fondos_suficientes === false,
         detalles: simulacionResult.items,
       };
@@ -586,8 +585,6 @@ export default function BeneficiosPage() {
           porcentajeNavidad={porcentajeNavidad}
           setPorcentajeNavidad={setPorcentajeNavidad}
           sueldoBaseG15={catalogo?.sueldo_base_grado_15 || 750000}
-          incluirDirectiva={incluirDirectiva}
-          setIncluirDirectiva={setIncluirDirectiva}
           decretoMarco={decretoMarco}
           setDecretoMarco={setDecretoMarco}
           actaDirectorio={actaDirectorio}

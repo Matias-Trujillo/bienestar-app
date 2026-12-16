@@ -63,24 +63,23 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     await db_session.refresh(socio_2)
 
     # 1. Simular Bono de Invierno con porcentaje personalizado (10.0% de $750.000 = $75.000)
-    # También verifica alerta de déficit en Caja Real (Opción A permite ejecutar igual)
+    # Incluye automáticamente a socio_habilitado, socio_2 y usuario_admin (Directiva >= 6m)
     sim = await BeneficiosService.simular_nomina_masiva(
         db_session,
         SimularNominaRequest(
             tipo_bono="invierno",
             periodo="Julio 2026",
             porcentaje=10.0,
-            incluir_directiva=False,
         ),
     )
-    assert sim.total_socios_beneficiados == 2
+    assert sim.total_socios_beneficiados == 3
     assert sim.monto_unitario == 75000
-    assert sim.monto_total_requerido == 150000
+    assert sim.monto_total_requerido == 225000
     assert sim.saldo_caja_disponible == 0
-    assert sim.saldo_proyectado == -150000
+    assert sim.saldo_proyectado == -225000
     assert sim.fondos_suficientes is False
     bancos_sim = {it.banco_nombre for it in sim.items}
-    assert bancos_sim == {"BancoEstado", "Banco de Chile"}
+    assert {"BancoEstado", "Banco de Chile"}.issubset(bancos_sim)
 
     nomina = await BeneficiosService.ejecutar_nomina_masiva(
         db_session,
@@ -128,13 +127,13 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     await db_session.refresh(sol_ben)
     await db_session.refresh(sol_rmb)
 
-    # 3. Verificar bandeja unificada Por Pagar (2 masivos + 1 beneficio + 1 reembolso = 4 por $290.000)
+    # 3. Verificar bandeja unificada Por Pagar (3 masivos + 1 beneficio + 1 reembolso = 5 por $365.000)
     resumen = await PagosPendientesService.listar_pagos_pendientes(db_session)
-    assert resumen.total_pendientes == 4
-    assert resumen.total_masivos == 2
+    assert resumen.total_pendientes == 5
+    assert resumen.total_masivos == 3
     assert resumen.total_beneficios_ind == 1
     assert resumen.total_reembolsos == 1
-    assert resumen.monto_total_por_pagar == 290000
+    assert resumen.monto_total_por_pagar == 365000
     assert any(it.banco_socio == "Banco de Chile" and it.numero_cuenta_socio == "99887766" for it in resumen.items)
 
     # 4. Descargar Excel .xlsx real y verificar columnas Banco/N° Cuenta + lista desplegable SELECT en col L
@@ -152,9 +151,9 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     assert ws.cell(row=1, column=10).value == "Numero_Cuenta"
     assert ws.cell(row=1, column=11).value == "Monto_CLP"
     assert ws.cell(row=1, column=12).value == "Estado_Pago"
-    categorias_excel = {str(ws.cell(row=r, column=2).value) for r in range(2, 6)}
+    categorias_excel = {str(ws.cell(row=r, column=2).value) for r in range(2, 7)}
     assert categorias_excel == {"Nómina Masiva", "Beneficio Individual", "Reembolso Médico"}
-    bancos_excel = {str(ws.cell(row=r, column=9).value) for r in range(2, 6)}
+    bancos_excel = {str(ws.cell(row=r, column=9).value) for r in range(2, 7)}
     assert "Banco de Chile" in bancos_excel
 
     dvs = list(ws.data_validations.dataValidation)
@@ -162,7 +161,7 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     assert dvs[0].type == "list"
     assert dvs[0].formula1 == '"POR_PAGAR,PAGADO,REBOTADO"'
     assert dvs[0].showDropDown is False
-    assert "L2:L5" in str(dvs[0].sqref)
+    assert "L2:L6" in str(dvs[0].sqref)
 
     # También validar descarga filtrada solo Beneficios Individuales / Reembolsos
     fn_rmb, _ = await PagosPendientesService.generar_excel_xlsx(db_session, tipo="REEMBOLSO")
@@ -177,16 +176,16 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
             .order_by(DetalleNominaMasiva.id.asc())
         )
     ).all()
-    assert len(det_rows) == 2
-    det1, det2 = det_rows
+    assert len(det_rows) == 3
+    det1, det2, det3 = det_rows
 
-    # 5. Simular edición en Excel: 1 masivo PAGADO, 1 masivo REBOTADO, RMB PAGADO, BEN queda POR_PAGAR
+    # 5. Simular edición en Excel: det1 & det3 PAGADO, det2 REBOTADO, RMB PAGADO, BEN POR_PAGAR
     id_col = 1
     estado_col = 12
     comp_col = 13
     obs_col = 14
 
-    for r in range(2, 6):
+    for r in range(2, 7):
         reg_val = str(ws.cell(row=r, column=id_col).value)
         if reg_val == f"MAS-{det1.id}":
             ws.cell(row=r, column=estado_col, value="PAGADO")
@@ -194,6 +193,9 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
         elif reg_val == f"MAS-{det2.id}":
             ws.cell(row=r, column=estado_col, value="REBOTADO")
             ws.cell(row=r, column=obs_col, value="Cuenta vista cerrada por usuario")
+        elif reg_val == f"MAS-{det3.id}":
+            ws.cell(row=r, column=estado_col, value="PAGADO")
+            ws.cell(row=r, column=comp_col, value="TRF-003")
         elif reg_val == f"RMB-{sol_rmb.id}":
             ws.cell(row=r, column=estado_col, value="PAGADO")
             ws.cell(row=r, column=comp_col, value="TRF-RMB-99")
@@ -210,8 +212,8 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
         usuario_admin,
         referencia_general="LOTE-PRUEBA-1",
     )
-    assert res_imp1.total_pagados == 2
-    assert res_imp1.monto_total_pagado == 115000
+    assert res_imp1.total_pagados == 3
+    assert res_imp1.monto_total_pagado == 190000
     assert res_imp1.total_rebotados == 1
     assert res_imp1.total_aun_pendientes == 2
     assert res_imp1.monto_aun_pendiente == 175000
@@ -220,12 +222,14 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     await db_session.refresh(nomina)
     await db_session.refresh(det1)
     await db_session.refresh(det2)
+    await db_session.refresh(det3)
     await db_session.refresh(sol_rmb)
     await db_session.refresh(sol_ben)
 
     assert nomina.estado == "PAGO_PARCIAL"
     assert det1.estado_pago == "PAGADO"
     assert det2.estado_pago == "REBOTADO"
+    assert det3.estado_pago == "PAGADO"
     assert det2.observacion_pago == "Cuenta vista cerrada por usuario"
     assert sol_rmb.estado == EstadoReembolso.PAGADO
     assert sol_ben.estado == "APROBADO"
@@ -234,7 +238,7 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     noms_pend = await ConciliacionService.listar_nominas_masivas_pendientes(db_session)
     assert len(noms_pend) == 1
     assert noms_pend[0].nomina_id == nomina.id
-    assert noms_pend[0].socios_pagados == 1
+    assert noms_pend[0].socios_pagados == 2
     assert noms_pend[0].socios_pendientes == 1
     assert noms_pend[0].socios_rebotados == 1
     assert noms_pend[0].monto_pendiente_clp == 75000
@@ -319,7 +323,7 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
 
     # 8. Verificar listado de Pagados y Reversión de un socio marcado PAGADO por error en Excel
     liquidados = await PagosPendientesService.listar_pagos_liquidados(db_session)
-    assert liquidados.total_liquidados == 4  # 2 masivos + 1 beneficio + 1 reembolso
+    assert liquidados.total_liquidados == 5  # 3 masivos + 1 beneficio + 1 reembolso
 
     rev_out = await PagosPendientesService.revertir_pago_item(
         db_session,

@@ -156,8 +156,8 @@ class SimularNominaRequest(BaseModel):
     porcentaje: Optional[float] = Field(None, description="Entre 10.0 y 15.0 para Navidad; 15.0 para Invierno")
     decreto_marco: Optional[str] = None
     incluir_directiva: bool = Field(
-        default=False,
-        description="False = solo cuentas rol Socio (Opción 1-A); True = incluye además Directiva/Admin >= 6 meses",
+        default=True,
+        description="Incluye por defecto a todos los socios activos (incluidos Directiva/Admin >= 6 meses; excluye solo SUPERUSUARIO).",
     )
 
 
@@ -173,7 +173,7 @@ class SimularNominaResponse(BaseModel):
     total_socios_excluidos: int
     monto_total_requerido: int
     decreto_marco: Optional[str] = None
-    incluir_directiva: bool = False
+    incluir_directiva: bool = True
     saldo_caja_disponible: int = 0
     saldo_proyectado: int = 0
     fondos_suficientes: bool = True
@@ -190,7 +190,7 @@ class EjecutarNominaRequest(BaseModel):
     correlativo_cheque_inicial: Optional[int] = None
     metodo_pago: str = "Transferencia Masiva"
     banco_emisor: str = "Banco"
-    incluir_directiva: bool = False
+    incluir_directiva: bool = True
     confirmar_con_deficit: bool = False
     detalles: List[SimularNominaItem]
 
