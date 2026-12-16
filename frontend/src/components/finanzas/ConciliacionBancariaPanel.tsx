@@ -141,6 +141,41 @@ interface ImportarExcelPagosOut {
   detalles: ImportarExcelPagoDetalle[];
 }
 
+interface PagoLiquidadoItem {
+  id_registro: string;
+  origen_tipo: 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO' | string;
+  categoria_tramite?: string;
+  nomina_masiva_id?: number | null;
+  codigo_lote: string;
+  tipo_solicitud: string;
+  socio_id?: number | null;
+  socio_rut: string;
+  socio_nombre: string;
+  departamento: string;
+  banco_socio?: string;
+  numero_cuenta_socio?: string;
+  monto_clp: number;
+  estado_lote?: string;
+  nro_comprobante_banco?: string;
+  fecha_pago?: string;
+}
+
+interface PagosLiquidadosResumen {
+  total_liquidados: number;
+  monto_total_liquidado: number;
+  items: PagoLiquidadoItem[];
+}
+
+interface RevertirPagoItemOut {
+  id_registro: string;
+  socio_nombre: string;
+  monto_clp: number;
+  estado_nuevo: string;
+  nomina_codigo?: string | null;
+  nomina_estado_nuevo?: string | null;
+  mensaje: string;
+}
+
 interface Props {
   token: string | null;
   userRol?: string;
@@ -257,6 +292,18 @@ export default function ConciliacionBancariaPanel({
   const [referenciaLotePagos, setReferenciaLotePagos] = useState('');
   const [importandoExcel, setImportandoExcel] = useState(false);
   const [resultadoImportExcel, setResultadoImportExcel] = useState<ImportarExcelPagosOut | null>(null);
+  const [pagosLiquidados, setPagosLiquidados] = useState<PagosLiquidadosResumen | null>(null);
+  const [cargandoLiquidados, setCargandoLiquidados] = useState(false);
+  const [vistaTablaPagos, setVistaTablaPagos] = useState<'pendientes' | 'liquidados'>('pendientes');
+  const [busquedaLiquidados, setBusquedaLiquidados] = useState('');
+  const [pagoARevertir, setPagoARevertir] = useState<{
+    id_registro: string;
+    socio_nombre: string;
+    monto_clp: number;
+    codigo_lote?: string;
+  } | null>(null);
+  const [motivoReversion, setMotivoReversion] = useState('');
+  const [revirtiendoPago, setRevirtiendoPago] = useState(false);
 
   const [conciliaciones, setConciliaciones] = useState<ConciliacionResumen[]>([]);
   const [detalleActivo, setDetalleActivo] = useState<ConciliacionDetalle | null>(null);
@@ -350,6 +397,71 @@ export default function ConciliacionBancariaPanel({
     cargarPagosPendientes();
   }, [cargarPagosPendientes]);
 
+  const cargarPagosLiquidados = useCallback(async () => {
+    if (!token) return;
+    setCargandoLiquidados(true);
+    try {
+      const params = new URLSearchParams();
+      if (filtroNominaId) {
+        params.set('nomina_id', String(filtroNominaId));
+      }
+      if (filtroTipoPago !== 'TODOS') {
+        params.set('tipo', filtroTipoPago);
+      }
+      const qs = params.toString();
+      const res = await fetchFromApi<PagosLiquidadosResumen>(
+        `/finanzas/pagos-pendientes/liquidados${qs ? `?${qs}` : ''}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setPagosLiquidados(res);
+    } catch {
+      // Mantiene estado previo ante fallos transitorios
+    } finally {
+      setCargandoLiquidados(false);
+    }
+  }, [token, filtroNominaId, filtroTipoPago]);
+
+  useEffect(() => {
+    cargarPagosLiquidados();
+  }, [cargarPagosLiquidados]);
+
+  const handleRevertirPagoItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !pagoARevertir) return;
+    const motivoLimpio = motivoReversion.trim();
+    if (motivoLimpio.length < 5) {
+      setMensajeError('Ingresa un motivo claro de al menos 5 caracteres para revertir el pago.');
+      return;
+    }
+    setRevirtiendoPago(true);
+    setMensajeError(null);
+    setMensajeOk(null);
+    try {
+      const res = await fetchFromApi<RevertirPagoItemOut>(
+        `/finanzas/pagos-pendientes/${encodeURIComponent(pagoARevertir.id_registro)}/revertir`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ motivo: motivoLimpio }),
+        }
+      );
+      setMensajeOk(res.mensaje);
+      setPagoARevertir(null);
+      setMotivoReversion('');
+      await Promise.all([cargarDatos(), cargarPagosPendientes(), cargarPagosLiquidados()]);
+      if (onRefreshFinanzas) {
+        await onRefreshFinanzas();
+      }
+    } catch (err) {
+      setMensajeError(err instanceof Error ? err.message : 'No fue posible revertir el pago.');
+    } finally {
+      setRevirtiendoPago(false);
+    }
+  };
+
   const handleDescargarExcelPorPagar = async (
     tipoOverride?: 'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO',
     nominaIdOverride?: number | null
@@ -434,7 +546,7 @@ export default function ConciliacionBancariaPanel({
           resultado.monto_total_pagado
         )}. Restan ${resultado.total_aun_pendientes} cuenta(s) por pagar.`
       );
-      await Promise.all([cargarDatos(), cargarPagosPendientes()]);
+      await Promise.all([cargarDatos(), cargarPagosPendientes(), cargarPagosLiquidados()]);
       if (onRefreshFinanzas) {
         await onRefreshFinanzas();
       }
@@ -1612,12 +1724,26 @@ export default function ConciliacionBancariaPanel({
                   </p>
                 </div>
               </div>
-              <Link
-                href="/beneficios"
-                className="px-3.5 py-2 rounded-xl bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold shrink-0 transition"
-              >
-                + Emitir Nueva Nómina en Beneficios →
-              </Link>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFiltroTipoPago('MASIVO');
+                    setVistaTablaPagos('liquidados');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                  title="Ver socios pagados en lotes masivos (incluidos cerrados) para corregir o revertir errores"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Ver Pagados / Corregir Error</span>
+                </button>
+                <Link
+                  href="/beneficios"
+                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold shrink-0 transition"
+                >
+                  + Emitir Nueva Nómina en Beneficios →
+                </Link>
+              </div>
             </div>
 
             {nominasPendientes.length === 0 ? (
@@ -1802,6 +1928,7 @@ export default function ConciliacionBancariaPanel({
                         <th className="py-2 px-3 text-right">Monto</th>
                         <th className="py-2 px-3">Resultado</th>
                         <th className="py-2 px-3">Observación</th>
+                        {puedeOperar && <th className="py-2 px-3 text-right">Corregir</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1835,6 +1962,30 @@ export default function ConciliacionBancariaPanel({
                             </span>
                           </td>
                           <td className="py-2 px-3 text-slate-600">{d.observacion || '—'}</td>
+                          {puedeOperar && (
+                            <td className="py-2 px-3 text-right">
+                              {d.resultado === 'PAGADO' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPagoARevertir({
+                                      id_registro: d.id_registro,
+                                      socio_nombre: d.socio_nombre,
+                                      monto_clp: d.monto_clp,
+                                    });
+                                    setMotivoReversion('');
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  title="Revertir este pago erróneo a POR_PAGAR"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  <span>Revertir</span>
+                                </button>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -1844,42 +1995,87 @@ export default function ConciliacionBancariaPanel({
             </div>
           )}
 
-          {/* Tabla Viva de Cuentas Por Pagar y Rebotes */}
+          {/* Bloque D: Tabla Viva Unificada (Por Pagar/Rebotes + Pagados para Corregir Error) */}
           <div className="card-modern overflow-hidden">
-            <div className="p-5 sm:px-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  Cuentas Pendientes de Pago y Transferencias Rebotadas
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Incluye nóminas masivas de bonos, beneficios individuales por pagar y reembolsos médicos aprobados.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                {(['TODOS', 'MASIVO', 'BENEFICIO', 'REEMBOLSO'] as const).map((t) => (
+            <div className="p-5 sm:px-6 border-b border-slate-100 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {vistaTablaPagos === 'pendientes'
+                      ? 'Cuentas Pendientes de Pago y Transferencias Rebotadas'
+                      : 'Historial de Pagos Liquidados (Revisión y Reversión de Errores)'}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {vistaTablaPagos === 'pendientes'
+                      ? 'Incluye nóminas masivas de bonos, beneficios individuales por pagar y reembolsos médicos aprobados.'
+                      : 'Si marcaste PAGADO por error en un Excel (incluso en lotes ya cerrados), aquí puedes revertir a ese socio específico a POR_PAGAR.'}
+                  </p>
+                </div>
+
+                <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
                   <button
-                    key={t}
                     type="button"
-                    onClick={() => setFiltroTipoPago(t)}
-                    className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition ${
-                      filtroTipoPago === t
-                        ? 'bg-[#0c2b45] text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    onClick={() => setVistaTablaPagos('pendientes')}
+                    className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
+                      vistaTablaPagos === 'pendientes'
+                        ? 'bg-white text-[#0c2b45] shadow-2xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {t === 'TODOS'
-                      ? 'Todos'
-                      : t === 'MASIVO'
-                      ? 'Masivos'
-                      : t === 'BENEFICIO'
-                      ? 'Beneficios'
-                      : 'Reembolsos'}
+                    Por Pagar ({pagosPendientes?.total_pendientes ?? 0})
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setVistaTablaPagos('liquidados')}
+                    className={`px-3 py-1.5 rounded-lg cursor-pointer transition inline-flex items-center gap-1.5 ${
+                      vistaTablaPagos === 'liquidados'
+                        ? 'bg-white text-amber-800 shadow-2xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Pagados / Corregir Error ({pagosLiquidados?.total_liquidados ?? 0})</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {(['TODOS', 'MASIVO', 'BENEFICIO', 'REEMBOLSO'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setFiltroTipoPago(t)}
+                      className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition ${
+                        filtroTipoPago === t
+                          ? 'bg-[#0c2b45] text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {t === 'TODOS'
+                        ? 'Todos'
+                        : t === 'MASIVO'
+                        ? 'Masivos'
+                        : t === 'BENEFICIO'
+                        ? 'Beneficios'
+                        : 'Reembolsos'}
+                    </button>
+                  ))}
+                </div>
+                {vistaTablaPagos === 'liquidados' && (
+                  <input
+                    type="text"
+                    placeholder="Buscar por socio, RUN, lote o comprobante..."
+                    value={busquedaLiquidados}
+                    onChange={(e) => setBusquedaLiquidados(e.target.value)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs w-full sm:w-72 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                )}
               </div>
             </div>
 
-            {cargandoPagos ? (
+            {vistaTablaPagos === 'pendientes' ? (
+              cargandoPagos ? (
               <div className="p-8 text-center text-xs text-slate-500">
                 Cargando cuentas pendientes de pago...
               </div>
@@ -1978,6 +2174,121 @@ export default function ConciliacionBancariaPanel({
                   </tbody>
                 </table>
               </div>
+            )
+            ) : cargandoLiquidados ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                Cargando historial de pagos liquidados...
+              </div>
+            ) : !pagosLiquidados || pagosLiquidados.items.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                No hay pagos liquidados registrados bajo este filtro.
+              </div>
+            ) : (
+              (() => {
+                const q = busquedaLiquidados.trim().toLowerCase();
+                const itemsFiltrados = q
+                  ? pagosLiquidados.items.filter(
+                      (it) =>
+                        it.socio_nombre.toLowerCase().includes(q) ||
+                        it.socio_rut.toLowerCase().includes(q) ||
+                        it.codigo_lote.toLowerCase().includes(q) ||
+                        it.id_registro.toLowerCase().includes(q) ||
+                        (it.nro_comprobante_banco || '').toLowerCase().includes(q)
+                    )
+                  : pagosLiquidados.items;
+
+                if (itemsFiltrados.length === 0) {
+                  return (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      Ningún pago liquidado coincide con &ldquo;{busquedaLiquidados}&rdquo;.
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-100 bg-slate-50/80 text-slate-600 font-semibold">
+                          <th className="py-3 px-4">ID / Lote</th>
+                          <th className="py-3 px-4">Beneficiario</th>
+                          <th className="py-3 px-4">Banco</th>
+                          <th className="py-3 px-4">N° Cuenta</th>
+                          <th className="py-3 px-4">Concepto</th>
+                          <th className="py-3 px-4">Comprobante / Fecha</th>
+                          <th className="py-3 px-4 text-right">Monto</th>
+                          {puedeOperar && <th className="py-3 px-4 text-right">Acción</th>}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {itemsFiltrados.map((item) => (
+                          <tr key={item.id_registro} className="hover:bg-amber-50/30">
+                            <td className="py-3 px-4 tabular-nums">
+                              <div className="font-mono font-bold text-slate-900">
+                                {item.id_registro}
+                              </div>
+                              <div className="text-[11px] text-slate-500">{item.codigo_lote}</div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-semibold text-slate-900">
+                                {item.socio_nombre}
+                              </div>
+                              <div className="text-[11px] text-slate-500 tabular-nums">
+                                {item.socio_rut} • {item.departamento}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <span className="font-medium text-slate-800">
+                                {item.banco_socio || 'Banco'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 font-mono text-slate-700 tabular-nums">
+                              {item.numero_cuenta_socio || '—'}
+                            </td>
+                            <td className="py-3 px-4 text-slate-700">
+                              <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold mb-1 bg-emerald-50 text-[#166534] border border-emerald-200">
+                                {item.categoria_tramite || item.origen_tipo}
+                              </span>
+                              <div className="font-medium">{item.tipo_solicitud}</div>
+                            </td>
+                            <td className="py-3 px-4 tabular-nums text-slate-600">
+                              <div className="font-mono font-semibold text-slate-800">
+                                {item.nro_comprobante_banco || '—'}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {item.fecha_pago || '—'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-right font-bold text-emerald-700 tabular-nums">
+                              {formatClp(item.monto_clp)}
+                            </td>
+                            {puedeOperar && (
+                              <td className="py-3 px-4 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPagoARevertir({
+                                      id_registro: item.id_registro,
+                                      socio_nombre: item.socio_nombre,
+                                      monto_clp: item.monto_clp,
+                                      codigo_lote: item.codigo_lote,
+                                    });
+                                    setMotivoReversion('');
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                  <span>Revertir a Por Pagar</span>
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()
             )}
           </div>
         </div>
@@ -2113,6 +2424,80 @@ export default function ConciliacionBancariaPanel({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Reversión de Pago Erróneo por Socio */}
+      {pagoARevertir && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-amber-200 w-full max-w-md overflow-hidden animate-fade-in">
+            <div className="px-6 py-4 bg-gradient-to-r from-amber-600 to-amber-700 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="h-4 w-4" />
+                <div>
+                  <h3 className="text-sm font-bold">Revertir Pago Erróneo a Por Pagar</h3>
+                  <p className="text-[11px] text-amber-100 mt-0.5">
+                    {pagoARevertir.socio_nombre} ({pagoARevertir.id_registro})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPagoARevertir(null)}
+                className="text-white/80 hover:text-white text-lg font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleRevertirPagoItem} className="p-6 space-y-4 text-xs">
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1">
+                <div>
+                  <strong>Monto a devolver a Por Pagar:</strong>{' '}
+                  <span className="font-bold tabular-nums">{formatClp(pagoARevertir.monto_clp)}</span>
+                  {pagoARevertir.codigo_lote && ` • Lote ${pagoARevertir.codigo_lote}`}
+                </div>
+                <p className="text-[11px] text-amber-800">
+                  El beneficio se quitará del historial pagado del socio y volverá a aparecer disponible para descargar en el Excel `.xlsx`. Si el lote estaba cerrado, se reabrirá automáticamente.
+                </p>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Motivo de la corrección (obligatorio para Auditoría)
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={5}
+                  placeholder="Ej: Marcado PAGADO por error en Excel; transferencia no realizada."
+                  value={motivoReversion}
+                  onChange={(e) => setMotivoReversion(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-600"
+                />
+              </div>
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setPagoARevertir(null)}
+                  disabled={revirtiendoPago}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={revirtiendoPago || motivoReversion.trim().length < 5}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{revirtiendoPago ? 'Revirtiendo...' : 'Confirmar Reversión'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

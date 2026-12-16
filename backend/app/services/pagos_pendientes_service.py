@@ -29,8 +29,11 @@ from app.models import (
 from app.schemas.finanzas import (
     ImportarExcelPagoDetalleOut,
     ImportarExcelPagosOut,
+    PagoLiquidadoItemOut,
     PagoPendienteItemOut,
+    PagosLiquidadosResumenOut,
     PagosPendientesResumenOut,
+    RevertirPagoItemOut,
 )
 
 
@@ -839,9 +842,13 @@ class PagosPendientesService:
                 cerradas.append(cod_nom)
             elif pagados_nom:
                 nom.estado = "PAGO_PARCIAL"
+                nom.fecha_pago_banco = None
+                nom.comprobante_banco_ref = None
                 parciales.append(cod_nom)
             else:
                 nom.estado = "PENDIENTE_PAGO"
+                nom.fecha_pago_banco = None
+                nom.comprobante_banco_ref = None
         return cerradas, parciales
 
     @classmethod
@@ -968,4 +975,269 @@ class PagosPendientesService:
             nominas_cerradas=nominas_cerradas,
             nominas_parciales=nominas_parciales,
             detalles=detalles_out,
+        )
+
+    @classmethod
+    async def listar_pagos_liquidados(
+        cls,
+        db: AsyncSession,
+        nomina_id: Optional[int] = None,
+        tipo: Optional[str] = None,
+        limit: int = 120,
+    ) -> PagosLiquidadosResumenOut:
+        """Lista pagos ya marcados como PAGADO/LIQUIDADO para auditoría o reversión por error humano."""
+        tipo_f = (tipo or "").strip().upper()
+        if nomina_id is not None and not tipo_f:
+            tipo_f = "MASIVO"
+
+        items: List[PagoLiquidadoItemOut] = []
+
+        if tipo_f in ("", "TODOS", "MASIVO"):
+            stmt_mas = (
+                select(DetalleNominaMasiva, NominaMasiva, User)
+                .join(NominaMasiva, DetalleNominaMasiva.nomina_id == NominaMasiva.id)
+                .outerjoin(User, DetalleNominaMasiva.socio_id == User.id)
+                .where(
+                    DetalleNominaMasiva.cumple_antiguedad == True,  # noqa: E712
+                    DetalleNominaMasiva.monto > 0,
+                    DetalleNominaMasiva.estado_pago == "PAGADO",
+                )
+                .order_by(DetalleNominaMasiva.nomina_id.desc(), DetalleNominaMasiva.id.desc())
+            )
+            if nomina_id is not None:
+                stmt_mas = stmt_mas.where(NominaMasiva.id == nomina_id)
+            for det, nom, socio in (await db.execute(stmt_mas)).all():
+                fecha_p = (
+                    det.updated_at.strftime("%d-%m-%Y %H:%M")
+                    if getattr(det, "updated_at", None)
+                    else (nom.fecha_pago_banco.isoformat() if nom.fecha_pago_banco else "")
+                )
+                items.append(
+                    PagoLiquidadoItemOut(
+                        id_registro=f"MAS-{det.id}",
+                        origen_tipo="MASIVO",
+                        categoria_tramite=cls.CATEGORIAS_LABEL["MASIVO"],
+                        nomina_masiva_id=nom.id,
+                        codigo_lote=nom.codigo or f"NOM-{nom.id:04d}",
+                        tipo_solicitud=nom.titulo,
+                        socio_id=det.socio_id,
+                        socio_rut=det.rut,
+                        socio_nombre=det.nombre_completo,
+                        departamento=det.departamento or "",
+                        banco_socio=(getattr(socio, "banco_nombre", None) or det.banco or ""),
+                        numero_cuenta_socio=(getattr(socio, "numero_cuenta_bancaria", None) or ""),
+                        monto_clp=int(det.monto or 0),
+                        estado_lote=nom.estado or "",
+                        nro_comprobante_banco=det.numero_cheque or "",
+                        fecha_pago=fecha_p,
+                    )
+                )
+
+        if tipo_f in ("", "TODOS", "BENEFICIO"):
+            stmt_ben = (
+                select(SolicitudBeneficio, User)
+                .join(User, SolicitudBeneficio.socio_id == User.id)
+                .where(
+                    SolicitudBeneficio.nomina_masiva_id.is_(None),
+                    SolicitudBeneficio.estado == "LIQUIDADO",
+                )
+                .order_by(SolicitudBeneficio.fecha_liquidacion.desc(), SolicitudBeneficio.id.desc())
+            )
+            for sb, socio in (await db.execute(stmt_ben)).all():
+                items.append(
+                    PagoLiquidadoItemOut(
+                        id_registro=f"BEN-{sb.id}",
+                        origen_tipo="BENEFICIO",
+                        categoria_tramite=cls.CATEGORIAS_LABEL["BENEFICIO"],
+                        nomina_masiva_id=None,
+                        codigo_lote=f"BEN-{sb.id:04d}",
+                        tipo_solicitud=sb.titulo_bono,
+                        socio_id=socio.id,
+                        socio_rut=socio.rut,
+                        socio_nombre=socio.nombre_completo,
+                        departamento=socio.departamento or "",
+                        banco_socio=(getattr(socio, "banco_nombre", None) or sb.banco_emisor or ""),
+                        numero_cuenta_socio=(getattr(socio, "numero_cuenta_bancaria", None) or ""),
+                        monto_clp=int(sb.monto_calculado or 0),
+                        estado_lote="LIQUIDADO",
+                        nro_comprobante_banco=sb.numero_cheque or "",
+                        fecha_pago=sb.fecha_liquidacion.strftime("%d-%m-%Y %H:%M")
+                        if sb.fecha_liquidacion
+                        else "",
+                    )
+                )
+
+        if tipo_f in ("", "TODOS", "REEMBOLSO"):
+            stmt_rmb = (
+                select(SolicitudReembolso, User, PagoReembolso)
+                .join(User, SolicitudReembolso.socio_id == User.id)
+                .outerjoin(PagoReembolso, PagoReembolso.solicitud_id == SolicitudReembolso.id)
+                .where(SolicitudReembolso.estado == EstadoReembolso.PAGADO)
+                .order_by(SolicitudReembolso.id.desc())
+            )
+            for rmb, socio, pago in (await db.execute(stmt_rmb)).all():
+                items.append(
+                    PagoLiquidadoItemOut(
+                        id_registro=f"RMB-{rmb.id}",
+                        origen_tipo="REEMBOLSO",
+                        categoria_tramite=cls.CATEGORIAS_LABEL["REEMBOLSO"],
+                        nomina_masiva_id=None,
+                        codigo_lote=rmb.codigo,
+                        tipo_solicitud=f"Reembolso ({rmb.tipo_prestacion.value if hasattr(rmb.tipo_prestacion, 'value') else rmb.tipo_prestacion})",
+                        socio_id=socio.id,
+                        socio_rut=socio.rut,
+                        socio_nombre=socio.nombre_completo,
+                        departamento=socio.departamento or "",
+                        banco_socio=(getattr(socio, "banco_nombre", None) or (pago.banco_emisor if pago else "") or ""),
+                        numero_cuenta_socio=(getattr(socio, "numero_cuenta_bancaria", None) or ""),
+                        monto_clp=int(rmb.monto_reembolso or 0),
+                        estado_lote="PAGADO",
+                        nro_comprobante_banco=(pago.numero_cheque_o_transferencia if pago else "") or "",
+                        fecha_pago=(pago.fecha_pago if pago else "") or "",
+                    )
+                )
+
+        items_acotados = items[: max(1, min(limit, 500))]
+        return PagosLiquidadosResumenOut(
+            total_liquidados=len(items),
+            monto_total_liquidado=sum(it.monto_clp for it in items),
+            items=items_acotados,
+        )
+
+    @classmethod
+    async def revertir_pago_item(
+        cls,
+        db: AsyncSession,
+        id_registro: str,
+        motivo: str,
+        usuario: User,
+        ip_origen: str = "127.0.0.1",
+    ) -> RevertirPagoItemOut:
+        """Revierte un pago individual marcado como PAGADO por error y lo devuelve a POR_PAGAR."""
+        id_norm = (id_registro or "").strip().upper()
+        if not re.match(r"^(MAS|BEN|RMB)-\d+$", id_norm):
+            raise HTTPException(status_code=400, detail="Identificador de registro inválido (use MAS-, BEN- o RMB-).")
+        motivo_limpio = (motivo or "").strip()
+        if len(motivo_limpio) < 5:
+            raise HTTPException(
+                status_code=400,
+                detail="Debe ingresar un motivo claro de al menos 5 caracteres para revertir el pago.",
+            )
+
+        pref, num_str = id_norm.split("-", 1)
+        item_id = int(num_str)
+        socio_nombre = ""
+        monto_clp = 0
+        nomina_codigo: Optional[str] = None
+        nomina_estado_nuevo: Optional[str] = None
+
+        if pref == "MAS":
+            det = await db.get(DetalleNominaMasiva, item_id)
+            if not det:
+                raise HTTPException(status_code=404, detail="Registro de nómina masiva no encontrado.")
+            if (det.estado_pago or "").upper() != "PAGADO":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"El registro {id_norm} no está en estado PAGADO (estado actual: {det.estado_pago}).",
+                )
+            socio_nombre = det.nombre_completo
+            monto_clp = int(det.monto or 0)
+            det.estado_pago = "PENDIENTE_PAGO"
+            det.observacion_pago = f"[REVERTIDO] {motivo_limpio}"
+
+            sb = await db.scalar(
+                select(SolicitudBeneficio).where(
+                    SolicitudBeneficio.nomina_masiva_id == det.nomina_id,
+                    SolicitudBeneficio.socio_id == det.socio_id,
+                )
+            )
+            if sb:
+                sb.estado = "APROBADO"
+                sb.fecha_liquidacion = None
+                sb.liquidado_por_id = None
+                sb.observaciones_admin = f"[PAGO REVERTIDO] {motivo_limpio}"
+
+            await db.flush()
+            await cls._sincronizar_nominas_masivas(db, {det.nomina_id}, usuario, "")
+            nom = await db.get(NominaMasiva, det.nomina_id)
+            if nom:
+                nomina_codigo = nom.codigo or f"NOM-{nom.id:04d}"
+                nomina_estado_nuevo = nom.estado
+
+        elif pref == "BEN":
+            sb = await db.scalar(
+                select(SolicitudBeneficio)
+                .options(selectinload(SolicitudBeneficio.socio))
+                .where(SolicitudBeneficio.id == item_id)
+            )
+            if not sb:
+                raise HTTPException(status_code=404, detail="Beneficio individual no encontrado.")
+            if sb.estado != "LIQUIDADO":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"El beneficio {id_norm} no está en estado LIQUIDADO (actual: {sb.estado}).",
+                )
+            socio_nombre = sb.socio.nombre_completo if sb.socio else "Socio"
+            monto_clp = int(sb.monto_calculado or 0)
+            sb.estado = "APROBADO"
+            sb.fecha_liquidacion = None
+            sb.liquidado_por_id = None
+            sb.numero_cheque = None
+            sb.observaciones_admin = f"[PAGO REVERTIDO] {motivo_limpio}"
+
+        else:  # RMB
+            rmb = await db.scalar(
+                select(SolicitudReembolso)
+                .options(selectinload(SolicitudReembolso.socio), selectinload(SolicitudReembolso.pago))
+                .where(SolicitudReembolso.id == item_id)
+            )
+            if not rmb:
+                raise HTTPException(status_code=404, detail="Reembolso médico no encontrado.")
+            if rmb.estado != EstadoReembolso.PAGADO:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"El reembolso {id_norm} no está en estado PAGADO.",
+                )
+            socio_nombre = rmb.socio.nombre_completo if rmb.socio else "Socio"
+            monto_clp = int(rmb.monto_reembolso or 0)
+            rmb.estado = EstadoReembolso.APROBADO
+            rmb.observacion_pago = f"[REVERTIDO] {motivo_limpio}"
+            if rmb.pago:
+                await db.delete(rmb.pago)
+
+        db.add(
+            AuditLog(
+                usuario_id=usuario.id,
+                usuario_nombre=usuario.nombre_completo,
+                usuario_rut=usuario.rut,
+                usuario_rol=usuario.rol.value if hasattr(usuario.rol, "value") else str(usuario.rol),
+                modulo="FINANZAS",
+                accion="REVERTIR_PAGO_ERRONEO",
+                recurso_tipo="PagoPendienteItem",
+                recurso_id=id_norm,
+                detalles=(
+                    f"Pago revertido a POR_PAGAR para {socio_nombre} ({id_norm}, ${monto_clp:,.0f} CLP). "
+                    f"Motivo: {motivo_limpio}."
+                    + (f" Lote {nomina_codigo} actualizado a {nomina_estado_nuevo}." if nomina_codigo else "")
+                ),
+                ip_origen=ip_origen,
+            )
+        )
+        await db.commit()
+
+        return RevertirPagoItemOut(
+            id_registro=id_norm,
+            socio_nombre=socio_nombre,
+            monto_clp=monto_clp,
+            estado_nuevo="POR_PAGAR",
+            nomina_codigo=nomina_codigo,
+            nomina_estado_nuevo=nomina_estado_nuevo,
+            mensaje=(
+                f"Pago de {socio_nombre} ({id_norm}) revertido a POR_PAGAR. "
+                + (
+                    f"La nómina {nomina_codigo} quedó en estado {nomina_estado_nuevo}."
+                    if nomina_codigo
+                    else "Vuelve a estar disponible para descargar en Excel."
+                )
+            ),
         )

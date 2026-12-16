@@ -67,12 +67,15 @@ export default function BeneficiosPage() {
     edad_estudiante: 10,
   });
 
+  const anioActualBeneficios = new Date().getFullYear();
+  const hoyIsoBeneficios = new Date().toISOString().slice(0, 10);
+
   const [formAsigDirecta, setFormAsigDirecta] = useState<FormAsignacionDirecta>({
     socio_id: 7,
-    decreto_numero: 'DEC-ALC-1042/2026',
-    decreto_fecha: '2026-02-01',
+    decreto_numero: `DEC-ALC-1042/${anioActualBeneficios}`,
+    decreto_fecha: hoyIsoBeneficios,
     dias_habiles_feriado: 15,
-    documento_nombre: 'Decreto_Alcaldicio_FeriadoLegal_2026.pdf',
+    documento_nombre: `Decreto_Alcaldicio_FeriadoLegal_${anioActualBeneficios}.pdf`,
     observaciones: 'Cumple con feriado legal continuo superior a 10 días hábiles. Asignación directa.',
     metodo_pago: 'Transferencia',
     numero_cheque: 'TRF-885102',
@@ -93,8 +96,8 @@ export default function BeneficiosPage() {
   const [porcentajeInvierno, setPorcentajeInvierno] = useState<number>(15.0);
   const [porcentajeNavidad, setPorcentajeNavidad] = useState<number>(12.5);
   const [incluirDirectiva, setIncluirDirectiva] = useState<boolean>(false);
-  const [decretoMarco, setDecretoMarco] = useState<string>('DEC-ALC-774/2026 (Decreto Marco Bono Invierno)');
-  const [actaDirectorio, setActaDirectorio] = useState<string>('Acta Directorio N° 05/2026');
+  const [decretoMarco, setDecretoMarco] = useState<string>(`DEC-ALC-774/${anioActualBeneficios} (Decreto Marco Bono Invierno)`);
+  const [actaDirectorio, setActaDirectorio] = useState<string>(`Acta Directorio N° 05/${anioActualBeneficios}`);
   const [simulacionResult, setSimulacionResult] = useState<SimularNominaResponse | null>(null);
   const [nominasEmitidas, setNominasEmitidas] = useState<NominaMasivaResumen[]>([]);
   const [isSimulando, setIsSimulando] = useState<boolean>(false);

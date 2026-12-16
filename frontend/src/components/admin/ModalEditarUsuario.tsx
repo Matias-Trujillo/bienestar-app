@@ -41,7 +41,7 @@ export const ModalEditarUsuario: React.FC<ModalEditarUsuarioProps> = ({
       modoInicial === 'reset_password' ? true : Boolean(usuario.debeCambiarPassword)
     );
     if (modoInicial === 'reset_password') {
-      const rutDigits = usuario.rut.replace(/\D/g, '').slice(0, 4) || '2026';
+      const rutDigits = usuario.rut.replace(/\D/g, '').slice(0, 4) || String(new Date().getFullYear());
       setNuevaPassword(`Peralillo#${rutDigits}`);
       setPasswordBloqueada(false);
     } else {

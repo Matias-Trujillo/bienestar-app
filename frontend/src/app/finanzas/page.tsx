@@ -62,7 +62,7 @@ function exportarNominaRetencionesCsv(nomina: NominaResponse | null): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `Nomina_Retenciones_4pct_Peralillo_${nomina?.periodo || '2026'}.csv`;
+  link.download = `Nomina_Retenciones_4pct_Peralillo_${nomina?.periodo || String(new Date().getFullYear())}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -97,7 +97,7 @@ const FinanzasSummarySection: React.FC<{ nomina: NominaResponse | null }> = ({ n
         <div className="p-3 rounded-xl bg-sky-50/60 border border-sky-200/70">
           <span className="text-xs text-[#006799] font-medium block">Período Activo</span>
           <span className="text-base font-bold text-[#0c2b45] tabular-nums mt-0.5 block">
-            {nomina?.periodo || '2026-11'}
+            {nomina?.periodo || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`}
           </span>
         </div>
       </div>

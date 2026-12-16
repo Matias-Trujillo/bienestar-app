@@ -628,7 +628,7 @@ async def get_movimientos_compat(
     return [
         {
             "id": f"BEN-{s.id:04d}",
-            "fecha": s.created_at.strftime("%Y-%m-%d") if s.created_at else "2026-04-01",
+            "fecha": s.created_at.strftime("%Y-%m-%d") if s.created_at else datetime.now().strftime("%Y-%m-%d"),
             "concepto": f"{s.titulo_bono} ({s.porcentaje_base}% G15)",
             "modulo": "Beneficios Sociales",
             "monto": s.monto_calculado,

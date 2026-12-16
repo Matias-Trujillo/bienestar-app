@@ -64,7 +64,7 @@ export default function AfiliacionPage() {
   const [solicitudSeleccionada, setSolicitudSeleccionada] = useState<SolicitudResumen | null>(null);
   const [modoResolucion, setModoResolucion] = useState<'aprobar' | 'rechazar' | null>(null);
   const [fechaSesion, setFechaSesion] = useState(new Date().toISOString().split('T')[0]);
-  const [numeroActa, setNumeroActa] = useState('Acta Ordinaria N° 04-2026');
+  const [numeroActa, setNumeroActa] = useState(`Acta Ordinaria N° 04-${new Date().getFullYear()}`);
   const [observaciones, setObservaciones] = useState('');
   const [resolviendo, setResolviendo] = useState(false);
   const [mensajeExito, setMensajeExito] = useState<string | null>(null);

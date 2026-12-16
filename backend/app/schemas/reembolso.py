@@ -123,7 +123,7 @@ class ReembolsoOut(BaseModel):
     estado_label: str
     motivo_rechazo: str
     created_at: str
-    anio_imputacion: int = 2026
+    anio_imputacion: int = Field(default_factory=lambda: date.today().year)
     metodo_pago: Optional[str] = ""
     numero_cheque_o_transferencia: Optional[str] = ""
     banco_emisor: Optional[str] = ""
@@ -154,10 +154,10 @@ class ResumenSaludSocio(BaseModel):
     total_reembolsado_periodo: int
     solicitudes_en_revision: int
     solicitudes_aprobadas: int
-    anio_calendario: int = 2026
-    fecha_inicio_periodo: str = "2026-01-01"
-    fecha_fin_periodo: str = "2026-12-31"
-    fecha_renovacion_anual: str = "2027-01-01"
+    anio_calendario: int = Field(default_factory=lambda: date.today().year)
+    fecha_inicio_periodo: str = Field(default_factory=lambda: f"{date.today().year}-01-01")
+    fecha_fin_periodo: str = Field(default_factory=lambda: f"{date.today().year}-12-31")
+    fecha_renovacion_anual: str = Field(default_factory=lambda: f"{date.today().year + 1}-01-01")
 
 
 # [ESTUDIANTE INFORMÁTICA] Esto modela la respuesta del cálculo dinámico de la regla de los 30 días corridos; permite mostrar un mensaje en tiempo real al socio mientras elige la fecha.

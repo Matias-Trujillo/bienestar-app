@@ -73,7 +73,9 @@ export const ModalCargaMasivaSocios: React.FC<ModalCargaMasivaSociosProps> = ({
 }) => {
   const [registros, setRegistros] = useState<SocioMasivoPreview[]>([]);
   const [archivoNombre, setArchivoNombre] = useState<string>('');
-  const [numeroActa, setNumeroActa] = useState<string>('Nómina Masiva Muni Peralillo 2026');
+  const [numeroActa, setNumeroActa] = useState<string>(
+    `Nómina Masiva Muni Peralillo ${new Date().getFullYear()}`
+  );
   const [enviarCorreos, setEnviarCorreos] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

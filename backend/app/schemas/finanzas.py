@@ -309,3 +309,42 @@ class ImportarExcelPagosOut(BaseModel):
     nominas_cerradas: List[str] = []
     nominas_parciales: List[str] = []
     detalles: List[ImportarExcelPagoDetalleOut] = []
+
+
+class PagoLiquidadoItemOut(BaseModel):
+    id_registro: str
+    origen_tipo: str
+    categoria_tramite: str = ""
+    nomina_masiva_id: Optional[int] = None
+    codigo_lote: str
+    tipo_solicitud: str
+    socio_id: Optional[int] = None
+    socio_rut: str
+    socio_nombre: str
+    departamento: str = ""
+    banco_socio: str = ""
+    numero_cuenta_socio: str = ""
+    monto_clp: int
+    estado_lote: str = ""
+    nro_comprobante_banco: str = ""
+    fecha_pago: str = ""
+
+
+class PagosLiquidadosResumenOut(BaseModel):
+    total_liquidados: int
+    monto_total_liquidado: int
+    items: List[PagoLiquidadoItemOut] = []
+
+
+class RevertirPagoItemIn(BaseModel):
+    motivo: str = Field(..., min_length=5, max_length=300)
+
+
+class RevertirPagoItemOut(BaseModel):
+    id_registro: str
+    socio_nombre: str
+    monto_clp: int
+    estado_nuevo: str
+    nomina_codigo: Optional[str] = None
+    nomina_estado_nuevo: Optional[str] = None
+    mensaje: str

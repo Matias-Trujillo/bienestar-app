@@ -793,7 +793,10 @@ class BeneficiosService:
         Por defecto (Opción 1-A) incluye solo rol SOCIO; con `incluir_directiva=True` incluye también Directiva/Admin.
         """
         base_g15 = await cls.get_sueldo_base_grado_15(db)
-        
+        anio_ref = (re.search(r"(20\d{2})", req.periodo or "") or [None])[0]
+        if not anio_ref:
+            anio_ref = str(date.today().year)
+
         # Validar porcentaje (barra ajustable en Invierno y Navidad)
         if req.tipo_bono == "invierno":
             porcentaje = (
@@ -807,7 +810,7 @@ class BeneficiosService:
                     detail="El porcentaje del Bono de Invierno debe ubicarse entre un 5% y un 20% sobre el Grado 15.",
                 )
             titulo = f"Nómina Masiva Bono de Invierno ({porcentaje}%) - {req.periodo}"
-            decreto_default = req.decreto_marco or "DEC-ALC-774/2026 (Bono Invierno Municipal)"
+            decreto_default = req.decreto_marco or f"DEC-ALC-774/{anio_ref} (Bono Invierno Municipal)"
         elif req.tipo_bono == "navidad":
             porcentaje = (
                 float(req.porcentaje)
@@ -820,11 +823,11 @@ class BeneficiosService:
                     detail="El porcentaje del Bono de Navidad debe fijarse entre un 5% y un 20% sobre el Grado 15.",
                 )
             titulo = f"Nómina Masiva Bono de Navidad ({porcentaje}%) - {req.periodo}"
-            decreto_default = req.decreto_marco or "DEC-ALC-1290/2026 (Acuerdo Presupuestario Navidad)"
+            decreto_default = req.decreto_marco or f"DEC-ALC-1290/{anio_ref} (Acuerdo Presupuestario Navidad)"
         else:
             porcentaje = float(req.porcentaje) if req.porcentaje is not None else 15.0
             titulo = f"Nómina Masiva Bono de Vacaciones - {req.periodo}"
-            decreto_default = req.decreto_marco or "DEC-ALC-080/2026"
+            decreto_default = req.decreto_marco or f"DEC-ALC-080/{anio_ref}"
             
         monto_unitario = int(round(base_g15 * (porcentaje / 100.0)))
         
@@ -1209,7 +1212,7 @@ class BeneficiosService:
             nombres = row.get("Nombres") or row.get("nombres") or ""
             apellidos = row.get("Apellidos") or row.get("apellidos") or ""
             nombre_completo = f"{nombres} {apellidos}".strip() or "Socio Municipal"
-            decreto = row.get("Decreto") or row.get("decreto_asociado") or "DEC-ALC-PERIODO/2026"
+            decreto = row.get("Decreto") or row.get("decreto_asociado") or f"DEC-ALC-PERIODO/{date.today().year}"
             
             rut_norm = rut_raw.replace(".", "").replace("-", "").upper().strip()
             user = usuarios_map.get(rut_norm)

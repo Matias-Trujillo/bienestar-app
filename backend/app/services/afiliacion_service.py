@@ -135,7 +135,7 @@ def texto_carencia() -> str:
 
 
 def generar_clave_temporal_rut(run: str) -> str:
-    digitos = re.sub(r"[^0-9]", "", run or "")[:4] or "2026"
+    digitos = re.sub(r"[^0-9]", "", run or "")[:4] or str(date.today().year)
     return f"Peralillo#{digitos}"
 
 

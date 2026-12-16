@@ -25,8 +25,11 @@ from app.schemas.finanzas import (
     NominaMasivaPendienteOut,
     Padron31DicOut,
     PagoAporteMensualOut,
+    PagosLiquidadosResumenOut,
     PagosPendientesResumenOut,
     RegularizarAporteIn,
+    RevertirPagoItemIn,
+    RevertirPagoItemOut,
 )
 from app.services.conciliacion_service import ConciliacionService
 from app.services.finanzas_service import FinanzasService
@@ -525,5 +528,60 @@ async def upload_pagos_pendientes_excel(
         filename=archivo.filename or "pagos.xlsx",
         usuario=user,
         referencia_general=referencia_lote,
+        ip_origen=_extraer_ip(request),
+    )
+
+
+@router.get(
+    "/pagos-pendientes/liquidados",
+    response_model=PagosLiquidadosResumenOut,
+    summary="Listar pagos ya liquidados (Masivos, Beneficios y Reembolsos) para auditoría o reversión por error",
+)
+async def get_pagos_liquidados(
+    nomina_id: Optional[int] = Query(default=None),
+    tipo: Optional[str] = Query(default=None, description="MASIVO | BENEFICIO | REEMBOLSO"),
+    limit: int = Query(default=120, ge=1, le=500),
+    _: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.AUDITOR,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    return await PagosPendientesService.listar_pagos_liquidados(
+        db, nomina_id=nomina_id, tipo=tipo, limit=limit
+    )
+
+
+@router.post(
+    "/pagos-pendientes/{id_registro}/revertir",
+    response_model=RevertirPagoItemOut,
+    summary="Revertir a POR_PAGAR un pago marcado como PAGADO por error humano",
+)
+async def revertir_pago_item_endpoint(
+    id_registro: str,
+    payload: RevertirPagoItemIn,
+    request: Request,
+    user: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    return await PagosPendientesService.revertir_pago_item(
+        db=db,
+        id_registro=id_registro,
+        motivo=payload.motivo,
+        usuario=user,
         ip_origen=_extraer_ip(request),
     )

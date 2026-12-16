@@ -309,16 +309,54 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     assert sol_ben.estado == "LIQUIDADO"
 
     # Ahora el segundo socio ya ve su bono masivo como LIQUIDADO (Pagado) en su cuenta
+    user_det2 = socio_habilitado if det2.socio_id == socio_habilitado.id else socio_2
     sols_det2_post = await get_solicitudes(
         modo="socio",
-        user=socio_habilitado if det2.socio_id == socio_habilitado.id else socio_2,
+        user=user_det2,
         db=db_session,
     )
     assert any(s.id == sol_det2.id and s.estado == "LIQUIDADO" for s in sols_det2_post)
 
+    # 8. Verificar listado de Pagados y Reversión de un socio marcado PAGADO por error en Excel
+    liquidados = await PagosPendientesService.listar_pagos_liquidados(db_session)
+    assert liquidados.total_liquidados == 4  # 2 masivos + 1 beneficio + 1 reembolso
+
+    rev_out = await PagosPendientesService.revertir_pago_item(
+        db_session,
+        f"MAS-{det2.id}",
+        "Error humano al revisar planilla Excel: transferencia no realizada",
+        usuario_admin,
+    )
+    assert rev_out.estado_nuevo == "POR_PAGAR"
+    assert rev_out.nomina_estado_nuevo == "PAGO_PARCIAL"
+
+    await db_session.refresh(nomina)
+    await db_session.refresh(det2)
+    await db_session.refresh(sol_det2)
+    assert nomina.estado == "PAGO_PARCIAL"
+    assert nomina.fecha_pago_banco is None
+    assert det2.estado_pago == "PENDIENTE_PAGO"
+    assert sol_det2.estado == "APROBADO"
+
+    # Al revertir el error, deja de verse como pagado en la cuenta del socio y vuelve a Por Pagar
+    sols_det2_rev = await get_solicitudes(modo="socio", user=user_det2, db=db_session)
+    assert all(s.id != sol_det2.id for s in sols_det2_rev)
+    pend_rev = await PagosPendientesService.listar_pagos_pendientes(db_session, nomina_id=nomina.id)
+    assert pend_rev.total_pendientes == 1
+    assert pend_rev.items[0].id_registro == f"MAS-{det2.id}"
+
     # Coherencia BD: transferencia masiva pagada por Excel NO debe aparecer en Cheques en Tránsito
     cheques_transito = await ConciliacionService.listar_cheques_en_transito(db_session)
     assert all(c.solicitud_id != sol_rmb.id for c in cheques_transito)
+
+
+@pytest.mark.asyncio
+async def test_codigo_nomina_cambia_dinamicamente_a_2027(db_session: AsyncSession) -> None:
+    """Confirma que los códigos de nóminas masivas cambian automáticamente según año/período real."""
+    cod_2027 = await BeneficiosService._generar_codigo_nomina_masiva(
+        db_session, "navidad", "Diciembre 2027"
+    )
+    assert cod_2027.startswith("MAS-NAV-2027-")
 
 
 @pytest.mark.asyncio
