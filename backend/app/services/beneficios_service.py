@@ -166,15 +166,30 @@ class BeneficiosService:
         return 750000  # Default referencial 2026
 
     @staticmethod
+    async def get_porcentaje_invierno(db: AsyncSession) -> float:
+        """Obtiene el porcentaje configurado por el Directorio para el Bono de Invierno (5% a 20%)."""
+        param = await db.scalar(
+            select(ParametroSistema).where(ParametroSistema.clave == "BONO_INVIERNO_PORCENTAJE")
+        )
+        if param:
+            try:
+                val = float(param.valor)
+                if 5.0 <= val <= 20.0:
+                    return val
+            except ValueError:
+                pass
+        return 15.0
+
+    @staticmethod
     async def get_porcentaje_navidad(db: AsyncSession) -> float:
-        """Obtiene el porcentaje configurado por el Directorio para el Bono de Navidad (10% a 15%)."""
+        """Obtiene el porcentaje configurado por el Directorio para el Bono de Navidad (5% a 20%)."""
         param = await db.scalar(
             select(ParametroSistema).where(ParametroSistema.clave == "BONO_NAVIDAD_PORCENTAJE")
         )
         if param:
             try:
                 val = float(param.valor)
-                if 10.0 <= val <= 15.0:
+                if 5.0 <= val <= 20.0:
                     return val
             except ValueError:
                 pass
@@ -779,22 +794,35 @@ class BeneficiosService:
         """
         base_g15 = await cls.get_sueldo_base_grado_15(db)
         
-        # Validar porcentaje
+        # Validar porcentaje (barra ajustable en Invierno y Navidad)
         if req.tipo_bono == "invierno":
-            porcentaje = 15.0
-            titulo = f"Nómina Masiva Bono de Invierno - {req.periodo}"
-            decreto_default = req.decreto_marco or "DEC-ALC-774/2026 (Bono Invierno Municipal)"
-        elif req.tipo_bono == "navidad":
-            porcentaje = req.porcentaje if req.porcentaje is not None else await cls.get_porcentaje_navidad(db)
-            if not (10.0 <= porcentaje <= 15.0):
+            porcentaje = (
+                float(req.porcentaje)
+                if req.porcentaje is not None
+                else await cls.get_porcentaje_invierno(db)
+            )
+            if not (5.0 <= porcentaje <= 20.0):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="El porcentaje del Bono de Navidad debe ser fijado por el Directorio entre un 10% y un 15% según excedentes.",
+                    detail="El porcentaje del Bono de Invierno debe ubicarse entre un 5% y un 20% sobre el Grado 15.",
+                )
+            titulo = f"Nómina Masiva Bono de Invierno ({porcentaje}%) - {req.periodo}"
+            decreto_default = req.decreto_marco or "DEC-ALC-774/2026 (Bono Invierno Municipal)"
+        elif req.tipo_bono == "navidad":
+            porcentaje = (
+                float(req.porcentaje)
+                if req.porcentaje is not None
+                else await cls.get_porcentaje_navidad(db)
+            )
+            if not (5.0 <= porcentaje <= 20.0):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="El porcentaje del Bono de Navidad debe fijarse entre un 5% y un 20% sobre el Grado 15.",
                 )
             titulo = f"Nómina Masiva Bono de Navidad ({porcentaje}%) - {req.periodo}"
             decreto_default = req.decreto_marco or "DEC-ALC-1290/2026 (Acuerdo Presupuestario Navidad)"
         else:
-            porcentaje = 15.0
+            porcentaje = float(req.porcentaje) if req.porcentaje is not None else 15.0
             titulo = f"Nómina Masiva Bono de Vacaciones - {req.periodo}"
             decreto_default = req.decreto_marco or "DEC-ALC-080/2026"
             

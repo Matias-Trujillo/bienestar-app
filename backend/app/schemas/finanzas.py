@@ -244,3 +244,61 @@ class CartolaConciliacionResultOut(BaseModel):
     total_nominas_conciliadas: int = 0
     nominas_conciliadas: List[NominaMasivaConciliadaOut] = []
     sin_coincidencia: int
+
+
+# ==============================================================================
+# Bandeja Unificada Por Pagar + Excel (.xlsx) con Select y Manejo de Rebotes
+# ==============================================================================
+
+class PagoPendienteItemOut(BaseModel):
+    id_registro: str
+    origen_tipo: str  # "MASIVO", "BENEFICIO", "REEMBOLSO"
+    nomina_masiva_id: Optional[int] = None
+    codigo_lote: str
+    tipo_solicitud: str
+    socio_id: Optional[int] = None
+    socio_rut: str
+    socio_nombre: str
+    socio_email: str = ""
+    departamento: str = ""
+    monto_clp: int
+    estado_pago: str  # "POR_PAGAR" o "REBOTADO"
+    nro_comprobante_banco: str = ""
+    observacion_pago: str = ""
+    fecha_aprobacion: str = ""
+
+
+class PagosPendientesResumenOut(BaseModel):
+    total_pendientes: int
+    total_rebotados: int
+    monto_total_por_pagar: int
+    total_masivos: int
+    monto_masivos: int
+    total_beneficios_ind: int
+    monto_beneficios_ind: int
+    total_reembolsos: int
+    monto_reembolsos: int
+    items: List[PagoPendienteItemOut] = []
+
+
+class ImportarExcelPagoDetalleOut(BaseModel):
+    id_registro: str
+    socio_nombre: str
+    monto_clp: int
+    estado_recibido: str
+    resultado: str
+    observacion: str = ""
+
+
+class ImportarExcelPagosOut(BaseModel):
+    archivo_nombre: str
+    total_filas_leidas: int
+    total_pagados: int
+    monto_total_pagado: int
+    total_rebotados: int
+    total_aun_pendientes: int
+    monto_aun_pendiente: int
+    omitidos: int = 0
+    nominas_cerradas: List[str] = []
+    nominas_parciales: List[str] = []
+    detalles: List[ImportarExcelPagoDetalleOut] = []

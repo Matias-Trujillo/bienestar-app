@@ -135,6 +135,7 @@ class SolicitudReembolso(Base, TimestampMixin):
     )
 
     motivo_rechazo: Mapped[str] = mapped_column(Text, default="")
+    observacion_pago: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default="")
     revisado_por_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True, index=True
     )

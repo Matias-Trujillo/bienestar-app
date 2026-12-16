@@ -191,6 +191,8 @@ async def _ejecutar_init_db() -> None:
             "ALTER TABLE IF EXISTS nominas_masivas ADD COLUMN IF NOT EXISTS fecha_pago_banco DATE;",
             "ALTER TABLE IF EXISTS nominas_masivas ADD COLUMN IF NOT EXISTS conciliado_por_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL;",
             "ALTER TABLE IF EXISTS solicitudes_beneficio ADD COLUMN IF NOT EXISTS nomina_masiva_id INTEGER REFERENCES nominas_masivas(id) ON DELETE SET NULL;",
+            "ALTER TABLE IF EXISTS detalles_nomina_masiva ADD COLUMN IF NOT EXISTS observacion_pago TEXT DEFAULT '';",
+            "ALTER TABLE IF EXISTS solicitudes_reembolso ADD COLUMN IF NOT EXISTS observacion_pago TEXT DEFAULT '';",
         ]
         for sql in nuevas_columnas:
             await conn.execute(text(sql))

@@ -17,8 +17,11 @@ import {
 interface LiquidacionMasivaPanelProps {
   tipoBonoMasivo: 'invierno' | 'navidad';
   setTipoBonoMasivo: (tipo: 'invierno' | 'navidad') => void;
+  porcentajeInvierno: number;
+  setPorcentajeInvierno: (val: number) => void;
   porcentajeNavidad: number;
   setPorcentajeNavidad: (val: number) => void;
+  sueldoBaseG15?: number;
   incluirDirectiva: boolean;
   setIncluirDirectiva: (val: boolean) => void;
   decretoMarco: string;
@@ -40,8 +43,11 @@ interface LiquidacionMasivaPanelProps {
 export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
   tipoBonoMasivo,
   setTipoBonoMasivo,
+  porcentajeInvierno,
+  setPorcentajeInvierno,
   porcentajeNavidad,
   setPorcentajeNavidad,
+  sueldoBaseG15 = 750000,
   incluirDirectiva,
   setIncluirDirectiva,
   decretoMarco,
@@ -102,12 +108,36 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                 <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2.5 py-0.5 rounded-full flex items-center gap-1">
                   <SnowflakeIcon className="w-3.5 h-3.5" /> Bono de Invierno Masivo
                 </span>
-                <span className="text-xs font-black text-slate-800">15% Sueldo G15</span>
+                <span className="text-xs font-black text-blue-700">{porcentajeInvierno}% G15</span>
               </div>
-              <h3 className="font-bold text-slate-800 text-sm mt-3">Última semana de julio</h3>
+              <h3 className="font-bold text-slate-800 text-sm mt-3">Última semana de julio (5% - 20%)</h3>
               <p className="text-xs text-slate-500 mt-1">
-                Calcula el 15% del Sueldo Base Grado 15 hacia todos los socios habilitados (≥ 6 meses) y prepara el resumen + Excel bancario para pago masivo.
+                Calcula el <strong>{porcentajeInvierno}%</strong> del Sueldo Base Grado 15 ({formatCurrency(sueldoBaseG15)}) hacia todos los socios habilitados (≥ 6 meses) y prepara el resumen + Excel para pago masivo.
               </p>
+
+              {/* Slider de porcentaje configurable */}
+              <div className="mt-3 p-3 bg-white rounded-xl border border-slate-200" onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-between items-center text-xs mb-1">
+                  <span className="font-semibold text-slate-700">Porcentaje sobre Base G15:</span>
+                  <span className="font-black text-blue-700">
+                    {porcentajeInvierno}% ({formatCurrency(Math.round((sueldoBaseG15 * porcentajeInvierno) / 100))})
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={5.0}
+                  max={20.0}
+                  step={0.5}
+                  value={porcentajeInvierno}
+                  onChange={(e) => setPorcentajeInvierno(parseFloat(e.target.value))}
+                  className="w-full accent-blue-600"
+                />
+                <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                  <span>5.0% (Mín.)</span>
+                  <span>15.0% (Reglamento)</span>
+                  <span>20.0% (Máx.)</span>
+                </div>
+              </div>
             </div>
             <button
               type="button"
@@ -120,7 +150,7 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
               className="mt-4 w-full py-2.5 px-3 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
             >
               <RefreshCwIcon className={`w-3.5 h-3.5 ${isSimulando && tipoBonoMasivo === 'invierno' ? 'animate-spin' : ''}`} />
-              Generar Bono de Invierno Masivo
+              Generar Bono de Invierno Masivo ({porcentajeInvierno}%)
             </button>
           </div>
 
@@ -140,30 +170,32 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                 </span>
                 <span className="text-xs font-black text-indigo-700">{porcentajeNavidad}% G15</span>
               </div>
-              <h3 className="font-bold text-slate-800 text-sm mt-3">Definido por Directorio (10% - 15%)</h3>
+              <h3 className="font-bold text-slate-800 text-sm mt-3">Definido por Directorio (5% - 20%)</h3>
               <p className="text-xs text-slate-500 mt-1">
-                Ajusta el porcentaje según excedentes presupuestarios, evalúa socios con ≥ 6 meses y genera el resumen + Excel bancario para pago en cuentas.
+                Ajusta el porcentaje según excedentes presupuestarios, evalúa socios con ≥ 6 meses y genera el resumen + Excel para pago en cuentas.
               </p>
 
               {/* Slider de porcentaje según excedentes */}
               <div className="mt-3 p-3 bg-white rounded-xl border border-slate-200" onClick={(e) => e.stopPropagation()}>
                 <div className="flex justify-between items-center text-xs mb-1">
                   <span className="font-semibold text-slate-700">Porcentaje fijado por Directorio:</span>
-                  <span className="font-black text-indigo-700">{porcentajeNavidad}%</span>
+                  <span className="font-black text-indigo-700">
+                    {porcentajeNavidad}% ({formatCurrency(Math.round((sueldoBaseG15 * porcentajeNavidad) / 100))})
+                  </span>
                 </div>
                 <input
                   type="range"
-                  min={10.0}
-                  max={15.0}
+                  min={5.0}
+                  max={20.0}
                   step={0.5}
                   value={porcentajeNavidad}
                   onChange={(e) => setPorcentajeNavidad(parseFloat(e.target.value))}
                   className="w-full accent-indigo-600"
                 />
                 <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
-                  <span>10.0% (Mínimo)</span>
-                  <span>12.5%</span>
-                  <span>15.0% (Máximo)</span>
+                  <span>5.0% (Mín.)</span>
+                  <span>12.5% (Sug.)</span>
+                  <span>20.0% (Máx.)</span>
                 </div>
               </div>
             </div>
@@ -181,6 +213,18 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
               <RefreshCwIcon className={`w-3.5 h-3.5 ${isSimulando && tipoBonoMasivo === 'navidad' ? 'animate-spin' : ''}`} />
               Generar Bono de Navidad Masivo ({porcentajeNavidad}%)
             </button>
+          </div>
+        </div>
+
+        {/* Nota explicativa transparente sobre el Sueldo Base Grado 15 */}
+        <div className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200 text-xs text-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <span className="font-bold text-[#0c2b45]">
+              ¿Cómo se calcula el Sueldo Base Grado 15 ({formatCurrency(sueldoBaseG15)})?
+            </span>
+            <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+              Por reglamento (Ley N° 19.754), el <strong>Grado 15</strong> actúa como parámetro único de igualdad para todos los socios en bonos sociales, sin importar su grado o remuneración individual (a diferencia del descuento mensual del 4%, que sí usa el sueldo individual de cada funcionario). Puedes actualizar este monto con el botón superior <strong>&ldquo;Ajustar Base G15&rdquo;</strong>.
+            </p>
           </div>
         </div>
 
@@ -361,10 +405,10 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
             </p>
           </div>
           <Link
-            href="/finanzas"
-            className="px-4 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#006799] border border-sky-200 text-xs font-bold shrink-0 text-center transition"
+            href="/finanzas?tab=conciliacion&subtab=por_pagar"
+            className="px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold shrink-0 text-center transition"
           >
-            Ir a Finanzas (Subir Cartola) →
+            Ir a Finanzas (Por Pagar / Subir Excel) →
           </Link>
         </div>
 
@@ -389,6 +433,7 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {nominasEmitidas.map((n) => {
                   const pagada = n.estado === 'PAGADA';
+                  const parcial = n.estado === 'PAGO_PARCIAL';
                   return (
                     <tr key={n.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-3">
@@ -417,12 +462,18 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                             pagada
                               ? 'bg-emerald-50 text-[#166534] border border-emerald-200'
+                              : parcial
+                              ? 'bg-orange-50 text-orange-800 border border-orange-200'
                               : 'bg-amber-50 text-amber-800 border border-amber-200'
                           }`}
                         >
-                          {pagada ? 'PAGADA (Banco)' : 'PENDIENTE DE PAGO'}
+                          {pagada
+                            ? 'PAGADA (Banco)'
+                            : parcial
+                            ? 'PAGO PARCIAL (Faltantes)'
+                            : 'PENDIENTE DE PAGO'}
                         </span>
-                        {pagada && n.comprobante_banco_ref && (
+                        {n.comprobante_banco_ref && (
                           <span className="block text-[10px] text-slate-500 mt-0.5 font-mono">
                             Ref: {n.comprobante_banco_ref}
                           </span>
@@ -430,6 +481,17 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                       </td>
                       <td className="py-3 px-3 text-right">
                         <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          <Link
+                            href={`/finanzas?tab=conciliacion&subtab=por_pagar&nomina_id=${n.id}`}
+                            className={`px-2.5 py-1.5 rounded-lg font-bold inline-flex items-center gap-1 transition ${
+                              pagada
+                                ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                            }`}
+                            title="Abrir directamente la bandeja Por Pagar de Finanzas filtrada para esta nómina y subir su Excel"
+                          >
+                            <span>{pagada ? 'Ver en Finanzas →' : 'Ir a Pagar / Subir Excel →'}</span>
+                          </Link>
                           <button
                             type="button"
                             onClick={() => onDescargarExcelNomina(n.id)}

@@ -1,0 +1,299 @@
+"""Pruebas end-to-end para Bandeja Unificada Por Pagar, Excel (.xlsx) con SELECT desplegable,
+manejo de rebotes bancarios, descargas sucesivas de solo faltantes y porcentaje configurable en Invierno.
+"""
+import io
+from datetime import date
+
+import pytest
+from openpyxl import load_workbook
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.endpoints.beneficios import get_solicitudes
+from app.models import (
+    DetalleNominaMasiva,
+    EstadoReembolso,
+    NominaMasiva,
+    ParametroSistema,
+    SolicitudBeneficio,
+    SolicitudReembolso,
+    TipoPrestacion,
+    User,
+    UserRole,
+)
+from app.schemas.beneficios import EjecutarNominaRequest, SimularNominaRequest
+from app.services.beneficios_service import BeneficiosService
+from app.services.pagos_pendientes_service import PagosPendientesService
+
+
+@pytest.mark.asyncio
+async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invierno(
+    db_session: AsyncSession,
+    socio_habilitado: User,
+    usuario_admin: User,
+    param_grado_15: ParametroSistema,
+) -> None:
+    """Valida: Invierno % variable, .xlsx con DataValidation select, rebotes PAGO_PARCIAL -> segundo Excel solo faltantes -> PAGADA."""
+    socio_2 = User(
+        rut="15.444.333-2",
+        email="socio2@mperalillo.cl",
+        nombre_completo="Carolina Vega Muñoz",
+        hashed_password="hashed_dummy_password",
+        rol=UserRole.SOCIO,
+        is_active=True,
+        departamento="Finanzas",
+        antiguedad="2 Años",
+        meses_antiguedad=24,
+        estado_previsional="Al día",
+        saldo_salud_disponible=150000,
+        saldo_salud_total_anual=150000,
+        cargas_registradas=0,
+    )
+    db_session.add(socio_2)
+    await db_session.commit()
+    await db_session.refresh(socio_2)
+
+    # 1. Simular Bono de Invierno con porcentaje personalizado (10.0% de $750.000 = $75.000)
+    sim = await BeneficiosService.simular_nomina_masiva(
+        db_session,
+        SimularNominaRequest(
+            tipo_bono="invierno",
+            periodo="Julio 2026",
+            porcentaje=10.0,
+            incluir_directiva=False,
+        ),
+    )
+    assert sim.total_socios_beneficiados == 2
+    assert sim.monto_unitario == 75000
+    assert sim.monto_total_requerido == 150000
+
+    nomina = await BeneficiosService.ejecutar_nomina_masiva(
+        db_session,
+        usuario_admin,
+        EjecutarNominaRequest(
+            tipo_bono="invierno",
+            titulo=sim.titulo,
+            periodo="Julio 2026",
+            porcentaje=10.0,
+            decreto_marco="DEC-774/2026",
+            acuerdo_directorio_acta="Acta N° 05/2026",
+            detalles=sim.items,
+        ),
+    )
+    assert nomina.estado == "PENDIENTE_PAGO"
+
+    # 2. Agregar 1 beneficio individual APROBADO y 1 reembolso médico APROBADO
+    sol_ben = SolicitudBeneficio(
+        socio_id=socio_habilitado.id,
+        tipo_bono="nacimiento_hijo",
+        titulo_bono="Bono Natalidad",
+        porcentaje_base=13.3,
+        sueldo_base_referencia=750000,
+        monto_calculado=100000,
+        estado="APROBADO",
+        documento_tipo="Certificado de Nacimiento",
+    )
+    sol_rmb = SolicitudReembolso(
+        codigo="RMB-9001",
+        socio_id=socio_2.id,
+        tipo_prestacion=TipoPrestacion.CONSULTA,
+        descripcion="Consulta médica especialista",
+        beneficiario_nombre=socio_2.nombre_completo,
+        beneficiario_parentesco="Titular",
+        monto_boleta=60000,
+        monto_copago=60000,
+        monto_reembolso=40000,
+        fecha_atencion=date.today(),
+        fecha_boleta=date.today(),
+        estado=EstadoReembolso.APROBADO,
+    )
+    db_session.add_all([sol_ben, sol_rmb])
+    await db_session.commit()
+    await db_session.refresh(sol_ben)
+    await db_session.refresh(sol_rmb)
+
+    # 3. Verificar bandeja unificada Por Pagar (2 masivos + 1 beneficio + 1 reembolso = 4 por $290.000)
+    resumen = await PagosPendientesService.listar_pagos_pendientes(db_session)
+    assert resumen.total_pendientes == 4
+    assert resumen.total_masivos == 2
+    assert resumen.total_beneficios_ind == 1
+    assert resumen.total_reembolsos == 1
+    assert resumen.monto_total_por_pagar == 290000
+
+    # 4. Descargar Excel .xlsx real y verificar lista desplegable DataValidation SELECT
+    filename, xlsx_bytes = await PagosPendientesService.generar_excel_xlsx(db_session)
+    assert filename.endswith(".xlsx")
+
+    wb = load_workbook(io.BytesIO(xlsx_bytes), data_only=False)
+    assert "Pagos_Por_Pagar" in wb.sheetnames
+    assert "Resumen_y_Uso" in wb.sheetnames
+    ws = wb["Pagos_Por_Pagar"]
+
+    dvs = list(ws.data_validations.dataValidation)
+    assert len(dvs) == 1
+    assert dvs[0].type == "list"
+    assert dvs[0].formula1 == '"POR_PAGAR,PAGADO,REBOTADO"'
+    assert dvs[0].showDropDown is False
+
+    det_rows = (
+        await db_session.scalars(
+            select(DetalleNominaMasiva)
+            .where(DetalleNominaMasiva.nomina_id == nomina.id)
+            .order_by(DetalleNominaMasiva.id.asc())
+        )
+    ).all()
+    assert len(det_rows) == 2
+    det1, det2 = det_rows
+
+    # 5. Simular edición en Excel: 1 masivo PAGADO, 1 masivo REBOTADO, RMB PAGADO, BEN queda POR_PAGAR
+    id_col = 1
+    estado_col = 9
+    comp_col = 10
+    obs_col = 11
+
+    for r in range(2, 6):
+        reg_val = str(ws.cell(row=r, column=id_col).value)
+        if reg_val == f"MAS-{det1.id}":
+            ws.cell(row=r, column=estado_col, value="PAGADO")
+            ws.cell(row=r, column=comp_col, value="TRF-001")
+        elif reg_val == f"MAS-{det2.id}":
+            ws.cell(row=r, column=estado_col, value="REBOTADO")
+            ws.cell(row=r, column=obs_col, value="Cuenta vista cerrada por usuario")
+        elif reg_val == f"RMB-{sol_rmb.id}":
+            ws.cell(row=r, column=estado_col, value="PAGADO")
+            ws.cell(row=r, column=comp_col, value="TRF-RMB-99")
+        elif reg_val == f"BEN-{sol_ben.id}":
+            ws.cell(row=r, column=estado_col, value="POR_PAGAR")
+
+    buf_mod = io.BytesIO()
+    wb.save(buf_mod)
+
+    res_imp1 = await PagosPendientesService.importar_excel_pagos(
+        db_session,
+        buf_mod.getvalue(),
+        "Pagos_Parciales.xlsx",
+        usuario_admin,
+        referencia_general="LOTE-PRUEBA-1",
+    )
+    assert res_imp1.total_pagados == 2
+    assert res_imp1.monto_total_pagado == 115000
+    assert res_imp1.total_rebotados == 1
+    assert res_imp1.total_aun_pendientes == 2
+    assert res_imp1.monto_aun_pendiente == 175000
+    assert nomina.codigo in res_imp1.nominas_parciales
+
+    await db_session.refresh(nomina)
+    await db_session.refresh(det1)
+    await db_session.refresh(det2)
+    await db_session.refresh(sol_rmb)
+    await db_session.refresh(sol_ben)
+
+    assert nomina.estado == "PAGO_PARCIAL"
+    assert det1.estado_pago == "PAGADO"
+    assert det2.estado_pago == "REBOTADO"
+    assert det2.observacion_pago == "Cuenta vista cerrada por usuario"
+    assert sol_rmb.estado == EstadoReembolso.PAGADO
+    assert sol_ben.estado == "APROBADO"
+
+    # Verificar que socio cuyo pago fue LIQUIDADO ya lo ve, mientras el rebotado NO lo ve aún
+    sols_s1 = await get_solicitudes(modo="socio", user=socio_habilitado, db=db_session)
+    sols_s2 = await get_solicitudes(modo="socio", user=socio_2, db=db_session)
+    sol_det1 = await db_session.scalar(
+        select(SolicitudBeneficio).where(
+            SolicitudBeneficio.nomina_masiva_id == nomina.id,
+            SolicitudBeneficio.socio_id == det1.socio_id,
+        )
+    )
+    sol_det2 = await db_session.scalar(
+        select(SolicitudBeneficio).where(
+            SolicitudBeneficio.nomina_masiva_id == nomina.id,
+            SolicitudBeneficio.socio_id == det2.socio_id,
+        )
+    )
+    assert sol_det1 is not None and sol_det1.estado == "LIQUIDADO"
+    assert sol_det2 is not None and sol_det2.estado == "APROBADO"
+
+    lista_det1 = sols_s1 if det1.socio_id == socio_habilitado.id else sols_s2
+    lista_det2 = sols_s1 if det2.socio_id == socio_habilitado.id else sols_s2
+    assert any(s.id == sol_det1.id for s in lista_det1)
+    assert all(s.id != sol_det2.id for s in lista_det2)
+
+    # 6. Descargar SEGUNDO Excel: solo deben venir las 2 cuentas faltantes (MAS rebotado + BEN pendiente)
+    _, xlsx_faltantes_bytes = await PagosPendientesService.generar_excel_xlsx(db_session)
+    wb2 = load_workbook(io.BytesIO(xlsx_faltantes_bytes), data_only=False)
+    ws2 = wb2["Pagos_Por_Pagar"]
+
+    ids_segundo_excel = [
+        str(ws2.cell(row=r, column=1).value)
+        for r in range(2, 10)
+        if str(ws2.cell(row=r, column=1).value or "").startswith(("MAS-", "BEN-", "RMB-"))
+    ]
+    assert set(ids_segundo_excel) == {f"MAS-{det2.id}", f"BEN-{sol_ben.id}"}
+
+    # 7. Marcar ambas cuentas restantes como PAGADO y validar cierre total de la Nómina Masiva
+    for r in range(2, 4):
+        ws2.cell(row=r, column=estado_col, value="PAGADO")
+        ws2.cell(row=r, column=comp_col, value="TRF-FINAL")
+
+    buf_mod2 = io.BytesIO()
+    wb2.save(buf_mod2)
+
+    res_imp2 = await PagosPendientesService.importar_excel_pagos(
+        db_session,
+        buf_mod2.getvalue(),
+        "Pagos_Saldo.xlsx",
+        usuario_admin,
+        referencia_general="LOTE-PRUEBA-2",
+    )
+    assert res_imp2.total_pagados == 2
+    assert res_imp2.total_aun_pendientes == 0
+    assert res_imp2.monto_aun_pendiente == 0
+    assert nomina.codigo in res_imp2.nominas_cerradas
+
+    await db_session.refresh(nomina)
+    await db_session.refresh(det2)
+    await db_session.refresh(sol_ben)
+    assert nomina.estado == "PAGADA"
+    assert det2.estado_pago == "PAGADO"
+    assert sol_ben.estado == "LIQUIDADO"
+
+
+@pytest.mark.asyncio
+async def test_probidad_impide_autopago_beneficio_individual_desde_excel(
+    db_session: AsyncSession,
+    usuario_admin: User,
+) -> None:
+    """Ley 19.754: un operador no puede marcar PAGADO un beneficio individual suyo subiendo Excel."""
+    sol_propia = SolicitudBeneficio(
+        socio_id=usuario_admin.id,
+        tipo_bono="matrimonio",
+        titulo_bono="Bono Matrimonio",
+        porcentaje_base=20.0,
+        sueldo_base_referencia=750000,
+        monto_calculado=150000,
+        estado="APROBADO",
+        documento_tipo="Certificado Matrimonio",
+    )
+    db_session.add(sol_propia)
+    await db_session.commit()
+    await db_session.refresh(sol_propia)
+
+    _, xlsx_bytes = await PagosPendientesService.generar_excel_xlsx(db_session, tipo="BENEFICIO")
+    wb = load_workbook(io.BytesIO(xlsx_bytes), data_only=False)
+    ws = wb["Pagos_Por_Pagar"]
+    ws.cell(row=2, column=9, value="PAGADO")
+    buf = io.BytesIO()
+    wb.save(buf)
+
+    res = await PagosPendientesService.importar_excel_pagos(
+        db_session,
+        buf.getvalue(),
+        "Autopago.xlsx",
+        usuario_admin,
+    )
+    assert res.total_pagados == 0
+    assert res.omitidos == 1
+    assert res.detalles[0].resultado == "OMITIDO_PROBIDAD"
+
+    await db_session.refresh(sol_propia)
+    assert sol_propia.estado == "APROBADO"

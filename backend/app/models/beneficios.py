@@ -168,6 +168,7 @@ class DetalleNominaMasiva(Base, TimestampMixin):
     numero_cheque: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
     banco: Mapped[Optional[str]] = mapped_column(String(100), default="BancoEstado")
     estado_pago: Mapped[str] = mapped_column(String(30), default="EMITIDO")
+    observacion_pago: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default="")
     
     nomina = relationship("NominaMasiva", back_populates="detalles")
     socio = relationship("User", foreign_keys=[socio_id])

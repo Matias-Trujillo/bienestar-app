@@ -1,7 +1,8 @@
 """Controlador REST para Control Financiero, Presupuestos y Aporte Municipal en UTM (HU-08)."""
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_roles
@@ -20,13 +21,16 @@ from app.schemas.finanzas import (
     ConciliacionPlanillaOut,
     ConfirmarBorradorIn,
     HistorialAporteSocioOut,
+    ImportarExcelPagosOut,
     NominaMasivaPendienteOut,
     Padron31DicOut,
     PagoAporteMensualOut,
+    PagosPendientesResumenOut,
     RegularizarAporteIn,
 )
 from app.services.conciliacion_service import ConciliacionService
 from app.services.finanzas_service import FinanzasService
+from app.services.pagos_pendientes_service import PagosPendientesService
 
 router = APIRouter()
 
@@ -430,4 +434,96 @@ async def delete_conciliacion_planilla_pruebas(
 ) -> Dict[str, Any]:
     return await ConciliacionService.revertir_planilla_pruebas(
         db, planilla_id, user, ip_origen=_extraer_ip(request)
+    )
+
+
+# ==============================================================================
+# Bandeja Unificada Por Pagar + Excel (.xlsx) con Lista Desplegable y Rebotes
+# ==============================================================================
+
+@router.get(
+    "/pagos-pendientes",
+    response_model=PagosPendientesResumenOut,
+    summary="Listar todas las cuentas y solicitudes faltantes por pagar (Masivos, Beneficios y Reembolsos)",
+)
+async def get_pagos_pendientes(
+    nomina_id: Optional[int] = Query(default=None),
+    tipo: Optional[str] = Query(default=None, description="MASIVO | BENEFICIO | REEMBOLSO"),
+    _: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.AUDITOR,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    return await PagosPendientesService.listar_pagos_pendientes(
+        db, nomina_id=nomina_id, tipo=tipo
+    )
+
+
+@router.get(
+    "/pagos-pendientes/excel",
+    summary="Descargar Excel (.xlsx) con menú desplegable en Estado_Pago (POR_PAGAR, PAGADO, REBOTADO)",
+)
+async def download_pagos_pendientes_excel(
+    nomina_id: Optional[int] = Query(default=None),
+    tipo: Optional[str] = Query(default=None, description="MASIVO | BENEFICIO | REEMBOLSO"),
+    _: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.AUDITOR,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    filename, contenido = await PagosPendientesService.generar_excel_xlsx(
+        db, nomina_id=nomina_id, tipo=tipo
+    )
+    return Response(
+        content=contenido,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Length": str(len(contenido)),
+        },
+    )
+
+
+@router.post(
+    "/pagos-pendientes/importar-excel",
+    response_model=ImportarExcelPagosOut,
+    summary="Subir Excel (.xlsx/.csv) con estados PAGADO / REBOTADO / POR_PAGAR para actualizar pagos en lote",
+)
+async def upload_pagos_pendientes_excel(
+    request: Request,
+    archivo: UploadFile = File(...),
+    referencia_lote: str = Form(default=""),
+    user: User = Depends(
+        require_roles(
+            UserRole.PRESIDENTE,
+            UserRole.SECRETARIO,
+            UserRole.TESORERO,
+            UserRole.ADMIN,
+            UserRole.SUPERUSUARIO,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    file_bytes = await archivo.read()
+    return await PagosPendientesService.importar_excel_pagos(
+        db=db,
+        file_bytes=file_bytes,
+        filename=archivo.filename or "pagos.xlsx",
+        usuario=user,
+        referencia_general=referencia_lote,
+        ip_origen=_extraer_ip(request),
     )

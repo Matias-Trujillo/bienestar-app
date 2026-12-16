@@ -3,10 +3,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Banknote,
   Building2,
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  Filter,
   RotateCcw,
   Upload,
 } from 'lucide-react';
@@ -125,10 +127,66 @@ interface MovimientoCartolaParsed {
   monto_cargo: number;
 }
 
+interface PagoPendienteItem {
+  id_registro: string;
+  origen_tipo: 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO';
+  nomina_masiva_id?: number | null;
+  codigo_lote: string;
+  tipo_solicitud: string;
+  socio_id: number;
+  socio_rut: string;
+  socio_nombre: string;
+  socio_email?: string | null;
+  departamento: string;
+  monto_clp: number;
+  estado_pago: 'POR_PAGAR' | 'REBOTADO' | string;
+  nro_comprobante_banco?: string | null;
+  observacion_pago?: string | null;
+  fecha_aprobacion?: string | null;
+}
+
+interface PagosPendientesResumen {
+  total_pendientes: number;
+  total_rebotados: number;
+  monto_total_por_pagar: number;
+  total_masivos: number;
+  monto_masivos: number;
+  total_beneficios_ind: number;
+  monto_beneficios_ind: number;
+  total_reembolsos: number;
+  monto_reembolsos: number;
+  items: PagoPendienteItem[];
+}
+
+interface ImportarExcelPagoDetalle {
+  id_registro: string;
+  socio_nombre: string;
+  monto_clp: number;
+  estado_recibido: string;
+  resultado: string;
+  observacion?: string;
+}
+
+interface ImportarExcelPagosOut {
+  archivo_nombre: string;
+  total_filas_leidas: number;
+  total_pagados: number;
+  monto_total_pagado: number;
+  total_rebotados: number;
+  total_aun_pendientes: number;
+  monto_aun_pendiente: number;
+  omitidos: number;
+  nominas_cerradas: string[];
+  nominas_parciales: string[];
+  detalles: ImportarExcelPagoDetalle[];
+}
+
 interface Props {
   token: string | null;
   userRol?: string;
   nomina: NominaResponse | null;
+  initialSubTab?: 'cod47' | 'bancoestado' | 'por_pagar';
+  initialNominaId?: number | null;
   onRefreshFinanzas?: () => Promise<void>;
 }
 
@@ -207,6 +265,8 @@ export default function ConciliacionBancariaPanel({
   token,
   userRol,
   nomina,
+  initialSubTab,
+  initialNominaId,
   onRefreshFinanzas,
 }: Props) {
   const anioActual = new Date().getFullYear();
@@ -221,7 +281,19 @@ export default function ConciliacionBancariaPanel({
     'SUPERUSUARIO',
   ]).has(rolUpper);
 
-  const [subTab, setSubTab] = useState<'cod47' | 'bancoestado'>('cod47');
+  const [subTab, setSubTab] = useState<'cod47' | 'bancoestado' | 'por_pagar'>(
+    initialSubTab || 'cod47'
+  );
+  const [filtroNominaId, setFiltroNominaId] = useState<number | null>(initialNominaId ?? null);
+  const [filtroTipoPago, setFiltroTipoPago] = useState<'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO'>('TODOS');
+  const [pagosPendientes, setPagosPendientes] = useState<PagosPendientesResumen | null>(null);
+  const [cargandoPagos, setCargandoPagos] = useState(false);
+  const [descargandoExcel, setDescargandoExcel] = useState(false);
+  const [archivoPagos, setArchivoPagos] = useState<File | null>(null);
+  const [referenciaLotePagos, setReferenciaLotePagos] = useState('');
+  const [importandoExcel, setImportandoExcel] = useState(false);
+  const [resultadoImportExcel, setResultadoImportExcel] = useState<ImportarExcelPagosOut | null>(null);
+
   const [conciliaciones, setConciliaciones] = useState<ConciliacionResumen[]>([]);
   const [detalleActivo, setDetalleActivo] = useState<ConciliacionDetalle | null>(null);
   const [chequesTransito, setChequesTransito] = useState<ChequeEnTransito[]>([]);
@@ -284,6 +356,133 @@ export default function ConciliacionBancariaPanel({
       setCargando(false);
     }
   }, [token]);
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+    if (initialNominaId !== undefined) {
+      setFiltroNominaId(initialNominaId ?? null);
+    }
+  }, [initialSubTab, initialNominaId]);
+
+  const cargarPagosPendientes = useCallback(async () => {
+    if (!token) return;
+    setCargandoPagos(true);
+    try {
+      const params = new URLSearchParams();
+      if (filtroNominaId) {
+        params.set('nomina_id', String(filtroNominaId));
+      }
+      if (filtroTipoPago !== 'TODOS') {
+        params.set('tipo', filtroTipoPago);
+      }
+      const qs = params.toString();
+      const res = await fetchFromApi<PagosPendientesResumen>(
+        `/finanzas/pagos-pendientes${qs ? `?${qs}` : ''}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setPagosPendientes(res);
+    } catch {
+      // Mantiene el estado anterior si falla temporalmente
+    } finally {
+      setCargandoPagos(false);
+    }
+  }, [token, filtroNominaId, filtroTipoPago]);
+
+  useEffect(() => {
+    cargarPagosPendientes();
+  }, [cargarPagosPendientes]);
+
+  const handleDescargarExcelPorPagar = async () => {
+    if (!token) return;
+    setDescargandoExcel(true);
+    setMensajeError(null);
+    try {
+      const params = new URLSearchParams();
+      if (filtroNominaId) {
+        params.set('nomina_id', String(filtroNominaId));
+      }
+      if (filtroTipoPago !== 'TODOS') {
+        params.set('tipo', filtroTipoPago);
+      }
+      const qs = params.toString();
+      const resp = await fetch(
+        `${API_BASE_URL}/finanzas/pagos-pendientes/excel${qs ? `?${qs}` : ''}`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      if (!resp.ok) {
+        const txt = await resp.text();
+        throw new Error(txt || 'No se pudo generar el Excel de cuentas por pagar.');
+      }
+      const blob = await resp.blob();
+      const disposition = resp.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const filename =
+        match?.[1] ||
+        `Pagos_Pendientes_Bienestar_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setMensajeOk(
+        `Excel "${filename}" descargado con lista desplegable POR_PAGAR / PAGADO / REBOTADO en la columna Estado_Pago.`
+      );
+    } catch (err) {
+      setMensajeError(err instanceof Error ? err.message : 'Error descargando Excel de pagos.');
+    } finally {
+      setDescargandoExcel(false);
+    }
+  };
+
+  const handleImportarExcelPorPagar = async () => {
+    if (!token || !archivoPagos) return;
+    setImportandoExcel(true);
+    setMensajeError(null);
+    setMensajeOk(null);
+    try {
+      const formData = new FormData();
+      formData.append('archivo', archivoPagos);
+      formData.append('referencia_lote', referenciaLotePagos.trim());
+
+      const resp = await fetch(`${API_BASE_URL}/finanzas/pagos-pendientes/importar-excel`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(
+          typeof data?.detail === 'string'
+            ? data.detail
+            : 'No se pudo procesar el archivo Excel de pagos.'
+        );
+      }
+      const resultado = data as ImportarExcelPagosOut;
+      setResultadoImportExcel(resultado);
+      setArchivoPagos(null);
+      setMensajeOk(
+        `Conciliación Excel procesada: ${resultado.total_pagados} pago(s) liquidado(s) por ${formatClp(
+          resultado.monto_total_pagado
+        )}. Restan ${resultado.total_aun_pendientes} cuenta(s) por pagar.`
+      );
+      await Promise.all([cargarDatos(), cargarPagosPendientes()]);
+      if (onRefreshFinanzas) {
+        await onRefreshFinanzas();
+      }
+    } catch (err) {
+      setMensajeError(err instanceof Error ? err.message : 'Error importando Excel de pagos.');
+    } finally {
+      setImportandoExcel(false);
+    }
+  };
 
   useEffect(() => {
     cargarDatos();
@@ -809,7 +1008,7 @@ export default function ConciliacionBancariaPanel({
       )}
 
       {/* Selector de sub-flujo HU-07 */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <button
           type="button"
           onClick={() => setSubTab('cod47')}
@@ -823,10 +1022,10 @@ export default function ConciliacionBancariaPanel({
           </div>
           <div>
             <div className="text-xs font-bold text-slate-900">
-              1. Conciliación Planilla RRHH (Código 47 — 4%)
+              1. Planilla RRHH (Cód. 47 — 4%)
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Cruza los descuentos mensuales de RRHH contra el padrón activo y el depósito en BancoEstado.
+              Cruza los descuentos mensuales de RRHH contra el padrón activo y BancoEstado.
             </p>
           </div>
         </button>
@@ -845,7 +1044,7 @@ export default function ConciliacionBancariaPanel({
           <div className="flex-1">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-900">
-                2. Cartola BancoEstado — Cheques Cobrados
+                2. Cartola BancoEstado — Cheques
               </span>
               {chequesTransito.length > 0 && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 tabular-nums">
@@ -854,7 +1053,35 @@ export default function ConciliacionBancariaPanel({
               )}
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Cruce automático por N° de Cheque y Monto para cerrar reembolsos en lote y alertar &gt; 60 días.
+              Cruce por N° de Cheque / Cartola para cerrar reembolsos y lotes completos.
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubTab('por_pagar')}
+          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${subTab === 'por_pagar'
+              ? 'bg-indigo-50/80 border-indigo-600 shadow-xs'
+              : 'bg-white border-slate-200 hover:bg-slate-50'
+            }`}
+        >
+          <div className="h-10 w-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+            <Banknote className="h-5 w-5" />
+          </div>
+          <div className="flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-900">
+                3. Por Pagar (Excel Masivo)
+              </span>
+              {(pagosPendientes?.total_pendientes ?? 0) > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white tabular-nums">
+                  {pagosPendientes?.total_pendientes} por pagar
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Descarga Excel `.xlsx` con selector PAGADO / REBOTADO y sube aquí para liquidar.
             </p>
           </div>
         </button>
@@ -1560,6 +1787,412 @@ export default function ConciliacionBancariaPanel({
                           >
                             {c.dias_en_transito} días {c.alerta_60_dias ? '• Alerta >60d' : ''}
                           </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== SUBTAB 3: POR PAGAR (EXCEL MASIVO CON SELECT) ==================== */}
+      {subTab === 'por_pagar' && (
+        <div className="space-y-5">
+          {/* Banner de filtro si viene directo desde una Nómina Masiva en Beneficios */}
+          {filtroNominaId !== null && (
+            <div className="px-4 py-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-indigo-900">
+                <Filter className="h-4 w-4 text-indigo-600 shrink-0" />
+                <span>
+                  Mostrando cuentas por pagar filtradas para la{' '}
+                  <strong>Nómina Masiva #{filtroNominaId}</strong>. Puedes descargar su Excel y subirlo
+                  aquí mismo para marcar los pagos o rebotes.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFiltroNominaId(null)}
+                className="px-3 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 font-semibold hover:bg-indigo-100 cursor-pointer"
+              >
+                Ver todas las cuentas por pagar
+              </button>
+            </div>
+          )}
+
+          {/* KPIs Resumen de Deuda Por Pagar */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-[#0c2b45] text-white shadow-sm">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-200">
+                Total Por Pagar Pendiente
+              </div>
+              <div className="text-xl font-black mt-1 tabular-nums">
+                {formatClp(pagosPendientes?.monto_total_por_pagar ?? 0)}
+              </div>
+              <div className="text-[11px] text-sky-100/90 mt-1 tabular-nums">
+                {pagosPendientes?.total_pendientes ?? 0} cuenta(s) pendiente(s)
+                {(pagosPendientes?.total_rebotados ?? 0) > 0 && (
+                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-500/90 text-white font-bold">
+                    {pagosPendientes?.total_rebotados} rebotada(s)
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white border border-indigo-200/80 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700">
+                Nóminas Masivas (Bonos)
+              </div>
+              <div className="text-lg font-extrabold text-slate-900 mt-1 tabular-nums">
+                {formatClp(pagosPendientes?.monto_masivos ?? 0)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {pagosPendientes?.total_masivos ?? 0} cuenta(s) (Invierno / Navidad)
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white border border-sky-200/80 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#006799]">
+                Beneficios Individuales
+              </div>
+              <div className="text-lg font-extrabold text-slate-900 mt-1 tabular-nums">
+                {formatClp(pagosPendientes?.monto_beneficios_ind ?? 0)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {pagosPendientes?.total_beneficios_ind ?? 0} solicitud(es) por pagar
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white border border-emerald-200/80 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#166534]">
+                Reembolsos Médicos
+              </div>
+              <div className="text-lg font-extrabold text-slate-900 mt-1 tabular-nums">
+                {formatClp(pagosPendientes?.monto_reembolsos ?? 0)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {pagosPendientes?.total_reembolsos ?? 0} reembolso(s) aprobado(s)
+              </div>
+            </div>
+          </div>
+
+          {/* Pasos 1 y 2: Descargar Excel .xlsx con Select y Subir Excel Actualizado */}
+          {puedeOperar && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Paso 1: Descargar */}
+              <div className="card-modern p-5 space-y-3 border border-indigo-100">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                      PASO 1 • EXPORTAR EXCEL CON DESPLEGABLE
+                    </span>
+                    <h3 className="text-sm font-bold text-slate-900 mt-1.5">
+                      Descargar Planilla Excel (.xlsx) de Cuentas Por Pagar
+                    </h3>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Al abrir el archivo en Excel, la columna{' '}
+                  <code className="px-1.5 py-0.5 bg-slate-100 rounded font-bold text-indigo-700">
+                    Estado_Pago
+                  </code>{' '}
+                  incluye un selector desplegable (<strong>POR_PAGAR</strong>,{' '}
+                  <strong className="text-emerald-700">PAGADO</strong> o{' '}
+                  <strong className="text-rose-700">REBOTADO</strong>). Si una cuenta rebota o no se
+                  paga aún, seguirá aquí para descargar otro Excel solo con las faltantes.
+                </p>
+                <div className="pt-1 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={descargandoExcel || (pagosPendientes?.total_pendientes ?? 0) === 0}
+                    onClick={handleDescargarExcelPorPagar}
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0c2b45] to-indigo-700 hover:opacity-95 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>
+                      {descargandoExcel
+                        ? 'Generando .xlsx...'
+                        : `Descargar Excel Por Pagar (${pagosPendientes?.total_pendientes ?? 0})`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Paso 2: Subir */}
+              <div className="card-modern p-5 space-y-3 border border-emerald-100">
+                <div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#166534] border border-emerald-200">
+                    PASO 2 • VALIDAR Y LIQUIDAR PAGOS
+                  </span>
+                  <h3 className="text-sm font-bold text-slate-900 mt-1.5">
+                    Subir Excel Actualizado (.xlsx)
+                  </h3>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Archivo Excel modificado
+                    </label>
+                    <label className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-dashed border-slate-300 hover:border-emerald-500 text-slate-700 font-medium cursor-pointer flex items-center gap-2 truncate">
+                      <Upload className="h-4 w-4 text-emerald-700 shrink-0" />
+                      <span className="truncate">
+                        {archivoPagos ? archivoPagos.name : 'Elegir .xlsx o .csv...'}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".xlsx,.csv"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] || null;
+                          setArchivoPagos(f);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Referencia Comprobante Lote (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Nomina-BancoEstado-16-12"
+                      value={referenciaLotePagos}
+                      onChange={(e) => setReferenciaLotePagos(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                </div>
+                <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500">
+                    Solo las filas en <strong>PAGADO</strong> descontarán deuda y pasarán a Pagado al socio.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={importandoExcel || !archivoPagos}
+                    onClick={handleImportarExcelPorPagar}
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#166534] to-emerald-600 hover:opacity-95 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>{importandoExcel ? 'Procesando Pagos...' : 'Procesar Pagos desde Excel'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Resultado de la Última Importación Excel */}
+          {resultadoImportExcel && (
+            <div className="card-modern p-5 space-y-3 border border-emerald-200 bg-emerald-50/30">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    Resultado Conciliación ({resultadoImportExcel.archivo_nombre})
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                    Leídas: <strong>{resultadoImportExcel.total_filas_leidas}</strong> • Pagadas:{' '}
+                    <strong className="text-[#166534]">
+                      {resultadoImportExcel.total_pagados} ({formatClp(resultadoImportExcel.monto_total_pagado)})
+                    </strong>{' '}
+                    • Rebotadas:{' '}
+                    <strong className="text-rose-700">{resultadoImportExcel.total_rebotados}</strong> • Aún
+                    pendientes:{' '}
+                    <strong className="text-amber-700">
+                      {resultadoImportExcel.total_aun_pendientes} (
+                      {formatClp(resultadoImportExcel.monto_aun_pendiente)})
+                    </strong>
+                  </p>
+                </div>
+                {resultadoImportExcel.total_aun_pendientes > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleDescargarExcelPorPagar}
+                    className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>
+                      Descargar Nuevo Excel Solo Faltantes ({resultadoImportExcel.total_aun_pendientes})
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {(resultadoImportExcel.nominas_cerradas.length > 0 ||
+                resultadoImportExcel.nominas_parciales.length > 0) && (
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  {resultadoImportExcel.nominas_cerradas.map((cod) => (
+                    <span
+                      key={cod}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-100 text-[#166534] font-semibold"
+                    >
+                      ✓ Nómina {cod}: Cerrada 100% PAGADA
+                    </span>
+                  ))}
+                  {resultadoImportExcel.nominas_parciales.map((cod) => (
+                    <span
+                      key={cod}
+                      className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-semibold"
+                    >
+                      ⚠ Nómina {cod}: PAGO PARCIAL (quedan cuentas por pagar)
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {resultadoImportExcel.detalles.length > 0 && (
+                <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                  <table className="w-full text-left text-[11px] border-collapse">
+                    <thead className="bg-slate-50 text-slate-600 font-semibold sticky top-0 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-3">ID</th>
+                        <th className="py-2 px-3">Socio</th>
+                        <th className="py-2 px-3">Estado Excel</th>
+                        <th className="py-2 px-3 text-right">Monto</th>
+                        <th className="py-2 px-3">Resultado</th>
+                        <th className="py-2 px-3">Observación</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {resultadoImportExcel.detalles.map((d, idx) => (
+                        <tr key={`${d.id_registro}-${idx}`}>
+                          <td className="py-2 px-3 font-mono font-bold text-slate-700">
+                            {d.id_registro}
+                          </td>
+                          <td className="py-2 px-3 font-semibold text-slate-900">
+                            {d.socio_nombre}
+                          </td>
+                          <td className="py-2 px-3 font-mono text-slate-700">
+                            {d.estado_recibido}
+                          </td>
+                          <td className="py-2 px-3 text-right font-bold tabular-nums">
+                            {formatClp(d.monto_clp)}
+                          </td>
+                          <td className="py-2 px-3">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                d.resultado === 'PAGADO'
+                                  ? 'bg-emerald-100 text-[#166534]'
+                                  : d.resultado === 'REBOTADO'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : d.resultado === 'OMITIDO_PROBIDAD'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {d.resultado}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-slate-600">{d.observacion || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tabla Viva de Cuentas Por Pagar y Rebotes */}
+          <div className="card-modern overflow-hidden">
+            <div className="p-5 sm:px-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Cuentas Pendientes de Pago y Transferencias Rebotadas
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Incluye nóminas masivas de bonos, beneficios individuales por pagar y reembolsos médicos aprobados.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {(['TODOS', 'MASIVO', 'BENEFICIO', 'REEMBOLSO'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setFiltroTipoPago(t)}
+                    className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition ${
+                      filtroTipoPago === t
+                        ? 'bg-[#0c2b45] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {t === 'TODOS'
+                      ? 'Todos'
+                      : t === 'MASIVO'
+                      ? 'Masivos'
+                      : t === 'BENEFICIO'
+                      ? 'Beneficios'
+                      : 'Reembolsos'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {cargandoPagos ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                Cargando cuentas pendientes de pago...
+              </div>
+            ) : !pagosPendientes || pagosPendientes.items.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                🎉 No hay cuentas pendientes de pago ni transferencias rebotadas bajo este filtro.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/80 text-slate-600 font-semibold">
+                      <th className="py-3 px-4">ID / Lote</th>
+                      <th className="py-3 px-4">Beneficiario</th>
+                      <th className="py-3 px-4">Concepto</th>
+                      <th className="py-3 px-4">Fecha Aprob.</th>
+                      <th className="py-3 px-4 text-right">Monto</th>
+                      <th className="py-3 px-4">Estado / Observación</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pagosPendientes.items.map((item) => (
+                      <tr
+                        key={item.id_registro}
+                        className={
+                          item.estado_pago === 'REBOTADO'
+                            ? 'bg-rose-50/40 hover:bg-rose-50/70'
+                            : 'hover:bg-slate-50/70'
+                        }
+                      >
+                        <td className="py-3 px-4 tabular-nums">
+                          <div className="font-mono font-bold text-slate-900">{item.id_registro}</div>
+                          <div className="text-[11px] text-slate-500">{item.codigo_lote}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900">{item.socio_nombre}</div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">
+                            {item.socio_rut} • {item.departamento}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-700 font-medium">
+                          {item.tipo_solicitud}
+                        </td>
+                        <td className="py-3 px-4 tabular-nums text-slate-600">
+                          {item.fecha_aprobacion || '—'}
+                        </td>
+                        <td className="py-3 px-4 text-right font-bold text-slate-900 tabular-nums">
+                          {formatClp(item.monto_clp)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                              item.estado_pago === 'REBOTADO'
+                                ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {item.estado_pago === 'REBOTADO' ? 'REBOTADO (Reintentar)' : 'POR PAGAR'}
+                          </span>
+                          {item.observacion_pago && (
+                            <div className="text-[11px] text-rose-700 mt-1 max-w-xs">
+                              {item.observacion_pago}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}

@@ -90,6 +90,7 @@ export default function BeneficiosPage() {
 
   // Estados nómina masiva
   const [tipoBonoMasivo, setTipoBonoMasivo] = useState<'invierno' | 'navidad'>('invierno');
+  const [porcentajeInvierno, setPorcentajeInvierno] = useState<number>(15.0);
   const [porcentajeNavidad, setPorcentajeNavidad] = useState<number>(12.5);
   const [incluirDirectiva, setIncluirDirectiva] = useState<boolean>(false);
   const [decretoMarco, setDecretoMarco] = useState<string>('DEC-ALC-774/2026 (Decreto Marco Bono Invierno)');
@@ -138,11 +139,20 @@ export default function BeneficiosPage() {
 
       if (esDirectivaOAdmin && token) {
         const [paramsRes, nominasRes] = await Promise.allSettled([
-          fetchFromApi<{ sueldo_base_grado_15: number; bono_navidad_porcentaje: number }>('/beneficios/parametros', { headers: authHeaders }),
+          fetchFromApi<{
+            sueldo_base_grado_15: number;
+            bono_navidad_porcentaje: number;
+            bono_invierno_porcentaje?: number;
+          }>('/beneficios/parametros', { headers: authHeaders }),
           fetchFromApi<NominaMasivaResumen[]>('/beneficios/nominas', { headers: authHeaders }),
         ]);
-        if (paramsRes.status === 'fulfilled' && paramsRes.value.bono_navidad_porcentaje) {
-          setPorcentajeNavidad(paramsRes.value.bono_navidad_porcentaje);
+        if (paramsRes.status === 'fulfilled') {
+          if (paramsRes.value.bono_navidad_porcentaje) {
+            setPorcentajeNavidad(paramsRes.value.bono_navidad_porcentaje);
+          }
+          if (paramsRes.value.bono_invierno_porcentaje) {
+            setPorcentajeInvierno(paramsRes.value.bono_invierno_porcentaje);
+          }
         }
         if (nominasRes.status === 'fulfilled' && Array.isArray(nominasRes.value)) {
           setNominasEmitidas(nominasRes.value);
@@ -318,7 +328,7 @@ export default function BeneficiosPage() {
       const payload = {
         tipo_bono: tipo,
         periodo,
-        porcentaje: tipo === 'navidad' ? porcentajeNavidad : 15.0,
+        porcentaje: tipo === 'navidad' ? porcentajeNavidad : porcentajeInvierno,
         decreto_marco: dec,
         incluir_directiva: incluirDirectiva,
       };
@@ -578,8 +588,11 @@ export default function BeneficiosPage() {
         <LiquidacionMasivaPanel
           tipoBonoMasivo={tipoBonoMasivo}
           setTipoBonoMasivo={setTipoBonoMasivo}
+          porcentajeInvierno={porcentajeInvierno}
+          setPorcentajeInvierno={setPorcentajeInvierno}
           porcentajeNavidad={porcentajeNavidad}
           setPorcentajeNavidad={setPorcentajeNavidad}
+          sueldoBaseG15={catalogo?.sueldo_base_grado_15 || 750000}
           incluirDirectiva={incluirDirectiva}
           setIncluirDirectiva={setIncluirDirectiva}
           decretoMarco={decretoMarco}

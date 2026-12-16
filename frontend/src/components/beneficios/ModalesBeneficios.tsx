@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import {
   BonoCatalogoItem,
   CatalogoBeneficios,
@@ -777,10 +778,10 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
             <div className="p-4 bg-amber-50/90 rounded-2xl border border-amber-200 text-amber-950 space-y-1">
               <span className="font-bold block">Siguiente paso para completar el pago:</span>
               <p className="text-[11px] leading-relaxed">
-                1) Descarga el Excel bancario abajo para transferir el bono a las cuentas de los{' '}
+                1) Haz clic en <strong>Ir a Pagar / Subir Excel en Finanzas</strong> para descargar el Excel oficial (.xlsx) con selector <em>POR_PAGAR / PAGADO / REBOTADO</em> para los{' '}
                 <strong>{modalExportarTesoreria.items.length} socios beneficiados</strong> (
                 {formatCurrency(modalExportarTesoreria.monto_unitario || modalExportarTesoreria.items[0]?.monto || 0)} c/u).{' '}
-                2) Una vez pagado, sube la <strong>Cartola BancoEstado</strong> en <strong>Control Financiero</strong> para marcar automáticamente este lote y a todos los socios como <strong>PAGADO</strong>.
+                2) Una vez pagado (o si hubo rebotes bancarios), sube ese mismo Excel en Finanzas para liquidar automáticamente las cuentas pagadas y dejar pendientes las rebotadas.
               </p>
             </div>
 
@@ -816,13 +817,21 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                 Total Lote ({modalExportarTesoreria.items.length} socios): {formatCurrency(modalExportarTesoreria.totalMonto)}
               </span>
               <div className="flex flex-wrap items-center justify-end gap-2">
+                {modalExportarTesoreria.nomina_id && (
+                  <Link
+                    href={`/finanzas?tab=conciliacion&subtab=por_pagar&nomina_id=${modalExportarTesoreria.nomina_id}`}
+                    className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition text-center"
+                  >
+                    Ir a Pagar / Subir Excel en Finanzas →
+                  </Link>
+                )}
                 {modalExportarTesoreria.nomina_id && onDescargarExcelNomina && (
                   <button
                     type="button"
                     onClick={() => onDescargarExcelNomina(modalExportarTesoreria.nomina_id!)}
                     className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition cursor-pointer"
                   >
-                    Descargar Excel Pago Masivo (.csv)
+                    Descargar Excel CSV
                   </button>
                 )}
                 <button

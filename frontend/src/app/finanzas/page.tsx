@@ -134,6 +134,9 @@ export default function FinanzasPage() {
   const anioActual = new Date().getFullYear();
 
   const [tabActiva, setTabActiva] = useState<TabFinanzas>('dashboard');
+  const [subTabConciliacion, setSubTabConciliacion] = useState<'cod47' | 'bancoestado' | 'por_pagar'>('cod47');
+  const [nominaPorPagarFiltroId, setNominaPorPagarFiltroId] = useState<number | null>(null);
+  const [totalPorPagar, setTotalPorPagar] = useState<number>(0);
   const [nomina, setNomina] = useState<NominaResponse | null>(null);
   const [padron, setPadron] = useState<Padron31Dic | null>(null);
   const [aportes, setAportes] = useState<AporteMunicipalUtm[]>([]);
@@ -150,11 +153,12 @@ export default function FinanzasPage() {
     setCargandoDatos(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const [nominaRes, padronRes, aportesRes, estadoRes] = await Promise.allSettled([
+      const [nominaRes, padronRes, aportesRes, estadoRes, pendRes] = await Promise.allSettled([
         fetchFromApi<NominaResponse>('/afiliacion/nomina-retenciones', { headers }),
         fetchFromApi<Padron31Dic>(`/finanzas/aportes-utm/padron?anio=${anioActual}`, { headers }),
         fetchFromApi<AporteMunicipalUtm[]>('/finanzas/aportes-utm', { headers }),
         fetchFromApi<EstadoFinanciero>('/finanzas/', { headers }),
+        fetchFromApi<{ total_pendientes?: number }>('/finanzas/pagos-pendientes', { headers }),
       ]);
 
       if (nominaRes.status === 'fulfilled') setNomina(nominaRes.value);
@@ -163,10 +167,39 @@ export default function FinanzasPage() {
         setAportes(Array.isArray(aportesRes.value) ? aportesRes.value : []);
       }
       if (estadoRes.status === 'fulfilled') setEstadoFinanciero(estadoRes.value);
+      if (pendRes.status === 'fulfilled') {
+        setTotalPorPagar(Number(pendRes.value?.total_pendientes || 0));
+      }
     } finally {
       setCargandoDatos(false);
     }
   }, [token, isAdminView, anioActual]);
+
+  // Enlace directo desde Beneficios u otros módulos (?tab=conciliacion&subtab=por_pagar&nomina_id=X)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const subTabParam = params.get('subtab');
+    const nomIdParam = params.get('nomina_id');
+
+    if (tabParam === 'conciliacion' || subTabParam === 'por_pagar') {
+      setTabActiva('conciliacion');
+    } else if (tabParam === 'utm' || tabParam === 'nomina' || tabParam === 'dashboard') {
+      setTabActiva(tabParam);
+    }
+
+    if (subTabParam === 'por_pagar' || subTabParam === 'bancoestado' || subTabParam === 'cod47') {
+      setSubTabConciliacion(subTabParam);
+    }
+
+    if (nomIdParam) {
+      const parsedId = Number.parseInt(nomIdParam, 10);
+      if (!Number.isNaN(parsedId) && parsedId > 0) {
+        setNominaPorPagarFiltroId(parsedId);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (!authLoading && user && !isAdminView) {
@@ -265,7 +298,17 @@ export default function FinanzasPage() {
             }`}
         >
           <Building2 className="h-4 w-4" />
-          <span>Conciliación y BancoEstado (HU-07)</span>
+          <span>Conciliación, Pagos y BancoEstado</span>
+          {totalPorPagar > 0 && (
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${tabActiva === 'conciliacion'
+                  ? 'bg-amber-400 text-slate-900'
+                  : 'bg-amber-100 text-amber-800 border border-amber-200'
+                }`}
+            >
+              {totalPorPagar} por pagar
+            </span>
+          )}
         </button>
 
         <button
@@ -318,6 +361,8 @@ export default function FinanzasPage() {
           token={token}
           userRol={user?.rol}
           nomina={nomina}
+          initialSubTab={subTabConciliacion}
+          initialNominaId={nominaPorPagarFiltroId}
           onRefreshFinanzas={cargarTodoFinanzas}
         />
       )}

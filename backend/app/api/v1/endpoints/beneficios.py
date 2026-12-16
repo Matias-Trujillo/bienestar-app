@@ -151,9 +151,11 @@ async def get_parametros(
     ]
     base_g15 = await BeneficiosService.get_sueldo_base_grado_15(db)
     porc_navidad = await BeneficiosService.get_porcentaje_navidad(db)
+    porc_invierno = await BeneficiosService.get_porcentaje_invierno(db)
     return {
         "sueldo_base_grado_15": base_g15,
         "bono_navidad_porcentaje": porc_navidad,
+        "bono_invierno_porcentaje": porc_invierno,
         "parametros": [
             {"clave": p.clave, "valor": p.valor, "descripcion": p.descripcion}
             for p in params_seguros

@@ -966,7 +966,7 @@ class ConciliacionService:
         nominas = (
             await db.scalars(
                 select(NominaMasiva)
-                .where(NominaMasiva.estado.in_(("PENDIENTE_PAGO", "APROBADA_TESORERIA")))
+                .where(NominaMasiva.estado.in_(("PENDIENTE_PAGO", "PAGO_PARCIAL", "APROBADA_TESORERIA")))
                 .order_by(NominaMasiva.id.desc())
             )
         ).all()
@@ -1016,7 +1016,7 @@ class ConciliacionService:
             (
                 await db.scalars(
                     select(NominaMasiva)
-                    .where(NominaMasiva.estado.in_(("PENDIENTE_PAGO", "APROBADA_TESORERIA")))
+                    .where(NominaMasiva.estado.in_(("PENDIENTE_PAGO", "PAGO_PARCIAL", "APROBADA_TESORERIA")))
                     .options(selectinload(NominaMasiva.detalles))
                     .order_by(NominaMasiva.id.asc())
                 )
