@@ -23,6 +23,7 @@ from app.models import (
 )
 from app.schemas.beneficios import EjecutarNominaRequest, SimularNominaRequest
 from app.services.beneficios_service import BeneficiosService
+from app.services.conciliacion_service import ConciliacionService
 from app.services.pagos_pendientes_service import PagosPendientesService
 
 
@@ -120,7 +121,7 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     assert resumen.total_reembolsos == 1
     assert resumen.monto_total_por_pagar == 290000
 
-    # 4. Descargar Excel .xlsx real y verificar lista desplegable DataValidation SELECT
+    # 4. Descargar Excel .xlsx real y verificar columnas de trámite + lista desplegable SELECT en col J
     filename, xlsx_bytes = await PagosPendientesService.generar_excel_xlsx(db_session)
     assert filename.endswith(".xlsx")
 
@@ -129,11 +130,24 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     assert "Resumen_y_Uso" in wb.sheetnames
     ws = wb["Pagos_Por_Pagar"]
 
+    assert ws.cell(row=1, column=2).value == "Categoria_Tramite"
+    assert ws.cell(row=1, column=4).value == "Detalle_Tramite"
+    assert ws.cell(row=1, column=10).value == "Estado_Pago"
+    categorias_excel = {str(ws.cell(row=r, column=2).value) for r in range(2, 6)}
+    assert categorias_excel == {"Nómina Masiva", "Beneficio Individual", "Reembolso Médico"}
+
     dvs = list(ws.data_validations.dataValidation)
     assert len(dvs) == 1
     assert dvs[0].type == "list"
     assert dvs[0].formula1 == '"POR_PAGAR,PAGADO,REBOTADO"'
     assert dvs[0].showDropDown is False
+    assert "J2:J5" in str(dvs[0].sqref)
+
+    # También validar descarga filtrada solo Beneficios Individuales / Reembolsos
+    fn_rmb, _ = await PagosPendientesService.generar_excel_xlsx(db_session, tipo="REEMBOLSO")
+    assert "_REEMBOLSO_" in fn_rmb
+    fn_ben, _ = await PagosPendientesService.generar_excel_xlsx(db_session, tipo="BENEFICIO")
+    assert "_BENEFICIO_" in fn_ben
 
     det_rows = (
         await db_session.scalars(
@@ -147,9 +161,9 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
 
     # 5. Simular edición en Excel: 1 masivo PAGADO, 1 masivo REBOTADO, RMB PAGADO, BEN queda POR_PAGAR
     id_col = 1
-    estado_col = 9
-    comp_col = 10
-    obs_col = 11
+    estado_col = 10
+    comp_col = 11
+    obs_col = 12
 
     for r in range(2, 6):
         reg_val = str(ws.cell(row=r, column=id_col).value)
@@ -253,9 +267,14 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     await db_session.refresh(nomina)
     await db_session.refresh(det2)
     await db_session.refresh(sol_ben)
+    await db_session.refresh(sol_rmb)
     assert nomina.estado == "PAGADA"
     assert det2.estado_pago == "PAGADO"
     assert sol_ben.estado == "LIQUIDADO"
+
+    # Coherencia BD: transferencia masiva pagada por Excel NO debe aparecer en Cheques en Tránsito
+    cheques_transito = await ConciliacionService.listar_cheques_en_transito(db_session)
+    assert all(c.solicitud_id != sol_rmb.id for c in cheques_transito)
 
 
 @pytest.mark.asyncio
@@ -281,7 +300,7 @@ async def test_probidad_impide_autopago_beneficio_individual_desde_excel(
     _, xlsx_bytes = await PagosPendientesService.generar_excel_xlsx(db_session, tipo="BENEFICIO")
     wb = load_workbook(io.BytesIO(xlsx_bytes), data_only=False)
     ws = wb["Pagos_Por_Pagar"]
-    ws.cell(row=2, column=9, value="PAGADO")
+    ws.cell(row=2, column=10, value="PAGADO")
     buf = io.BytesIO()
     wb.save(buf)
 

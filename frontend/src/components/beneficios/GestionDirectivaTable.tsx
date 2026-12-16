@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Lock, Check, AlertTriangle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { SolicitudBeneficio } from '@/types';
@@ -24,6 +25,9 @@ export const GestionDirectivaTable: React.FC<GestionDirectivaTableProps> = ({
   onVerDocumento,
 }) => {
   const { user } = useAuth();
+  const aprobadosPorPagar = solicitudes.filter(
+    (s) => s.estado === 'APROBADO' && !s.nomina_masiva_id
+  ).length;
   const esPropia = (sol: SolicitudBeneficio): boolean =>
     Boolean(
       user &&
@@ -45,7 +49,16 @@ export const GestionDirectivaTable: React.FC<GestionDirectivaTableProps> = ({
             Revisión de solicitudes de socios, cotejo de antecedentes legales y liquidación de pagos.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {aprobadosPorPagar > 0 && (
+            <Link
+              href="/finanzas?tab=conciliacion&subtab=por_pagar&tipo=BENEFICIO"
+              className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition inline-flex items-center gap-1.5 shadow-xs"
+              title="Ir a Finanzas para descargar el Excel con desplegable y pagar todos los beneficios individuales aprobados en lote"
+            >
+              <span>Pagar {aprobadosPorPagar} Aprobado(s) en Excel →</span>
+            </Link>
+          )}
           <button
             onClick={onAsignacionDirecta}
             className="px-3.5 py-2 text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 rounded-xl transition flex items-center gap-1.5"

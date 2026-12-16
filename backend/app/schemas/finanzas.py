@@ -253,6 +253,7 @@ class CartolaConciliacionResultOut(BaseModel):
 class PagoPendienteItemOut(BaseModel):
     id_registro: str
     origen_tipo: str  # "MASIVO", "BENEFICIO", "REEMBOLSO"
+    categoria_tramite: str = ""  # "Nómina Masiva", "Beneficio Individual", "Reembolso Médico"
     nomina_masiva_id: Optional[int] = None
     codigo_lote: str
     tipo_solicitud: str

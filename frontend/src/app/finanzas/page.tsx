@@ -136,6 +136,7 @@ export default function FinanzasPage() {
   const [tabActiva, setTabActiva] = useState<TabFinanzas>('dashboard');
   const [subTabConciliacion, setSubTabConciliacion] = useState<'cod47' | 'bancoestado' | 'por_pagar'>('cod47');
   const [nominaPorPagarFiltroId, setNominaPorPagarFiltroId] = useState<number | null>(null);
+  const [tipoPorPagarFiltro, setTipoPorPagarFiltro] = useState<'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO'>('TODOS');
   const [totalPorPagar, setTotalPorPagar] = useState<number>(0);
   const [nomina, setNomina] = useState<NominaResponse | null>(null);
   const [padron, setPadron] = useState<Padron31Dic | null>(null);
@@ -175,13 +176,14 @@ export default function FinanzasPage() {
     }
   }, [token, isAdminView, anioActual]);
 
-  // Enlace directo desde Beneficios u otros módulos (?tab=conciliacion&subtab=por_pagar&nomina_id=X)
+  // Enlace directo desde Beneficios, Aprobaciones u otros módulos (?tab=conciliacion&subtab=por_pagar&nomina_id=X&tipo=BENEFICIO|REEMBOLSO)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
     const subTabParam = params.get('subtab');
     const nomIdParam = params.get('nomina_id');
+    const tipoParam = (params.get('tipo') || '').toUpperCase();
 
     if (tabParam === 'conciliacion' || subTabParam === 'por_pagar') {
       setTabActiva('conciliacion');
@@ -191,6 +193,15 @@ export default function FinanzasPage() {
 
     if (subTabParam === 'por_pagar' || subTabParam === 'bancoestado' || subTabParam === 'cod47') {
       setSubTabConciliacion(subTabParam);
+    }
+
+    if (
+      tipoParam === 'MASIVO' ||
+      tipoParam === 'BENEFICIO' ||
+      tipoParam === 'REEMBOLSO' ||
+      tipoParam === 'TODOS'
+    ) {
+      setTipoPorPagarFiltro(tipoParam);
     }
 
     if (nomIdParam) {
@@ -363,6 +374,7 @@ export default function FinanzasPage() {
           nomina={nomina}
           initialSubTab={subTabConciliacion}
           initialNominaId={nominaPorPagarFiltroId}
+          initialTipoPago={tipoPorPagarFiltro}
           onRefreshFinanzas={cargarTodoFinanzas}
         />
       )}

@@ -7,7 +7,6 @@ import { formatCurrency } from '@/lib/utils';
 import {
   SnowflakeIcon,
   GiftIcon,
-  DownloadIcon,
   RefreshCwIcon,
   CheckCircleIcon,
   XCircleIcon,
@@ -35,8 +34,6 @@ interface LiquidacionMasivaPanelProps {
   isEjecutando: boolean;
   onSimularNomina: (tipo: 'invierno' | 'navidad') => void;
   onEjecutarNomina: () => void;
-  onDescargarExcelNomina: (nominaId: number) => void;
-  onDescargarPlantillaCartolaNomina: (nominaId: number) => void;
   onAnularNominaPruebas?: (nominaId: number) => void;
 }
 
@@ -61,8 +58,6 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
   isEjecutando,
   onSimularNomina,
   onEjecutarNomina,
-  onDescargarExcelNomina,
-  onDescargarPlantillaCartolaNomina,
   onAnularNominaPruebas,
 }) => {
   return (
@@ -401,7 +396,8 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
               Nóminas Masivas Generadas y Estado de Pago Bancario
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Descarga el Excel de transferencia masiva para el banco y luego sube la cartola en Control Financiero para marcarla como <strong>PAGADA</strong>.
+              Todas las nóminas emitidas pasan directo a la bandeja unificada{' '}
+              <strong>Finanzas → Por Pagar (Excel Masivo)</strong> para descargar el Excel oficial (.xlsx) y liquidar o registrar rebotes.
             </p>
           </div>
           <Link
@@ -492,23 +488,6 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                           >
                             <span>{pagada ? 'Ver en Finanzas →' : 'Ir a Pagar / Subir Excel →'}</span>
                           </Link>
-                          <button
-                            type="button"
-                            onClick={() => onDescargarExcelNomina(n.id)}
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
-                            title="Descargar Excel CSV con nómina bancaria para transferir a los socios"
-                          >
-                            <DownloadIcon className="w-3.5 h-3.5" />
-                            <span>Excel Pago</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDescargarPlantillaCartolaNomina(n.id)}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
-                            title="Descargar plantilla CSV de Cartola BancoEstado para conciliar este lote en Finanzas"
-                          >
-                            Plantilla Cartola
-                          </button>
                           {/* [TEMPORAL_PRUEBAS] Quitar antes de la entrega final */}
                           {onAnularNominaPruebas && (
                             <button

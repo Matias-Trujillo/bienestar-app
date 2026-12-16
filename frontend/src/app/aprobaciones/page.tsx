@@ -258,6 +258,37 @@ export default function AprobacionesPage() {
       {successMsg && <div className="p-4 text-xs bg-emerald-50 text-[#166534] border border-emerald-200 rounded-2xl font-bold shadow-2xs">{successMsg}</div>}
       {errorMsg && <div className="p-4 text-xs bg-rose-50 text-rose-800 border border-rose-200 rounded-2xl font-bold shadow-2xs">{errorMsg}</div>}
 
+      {/* Acceso Directo a Pago Masivo Excel cuando se acumulan Aprobados Por Pagar */}
+      {(solicitudes.some((s) => s.estado === 'aprobado') ||
+        beneficios.some((b) => b.estado === 'APROBADO' && !b.nomina_masiva_id)) && (
+        <div className="p-4 rounded-2xl bg-indigo-50/80 border border-indigo-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="text-indigo-950">
+            <span className="font-bold block">Cuentas Aprobadas Esperando Pago Bancario</span>
+            <span className="text-[11px] text-indigo-800">
+              Si tienes varios reembolsos o beneficios aprobados acumulados, puedes pagarlos masivamente descargando y subiendo el Excel (.xlsx) en Finanzas.
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {solicitudes.filter((s) => s.estado === 'aprobado').length > 0 && (
+              <Link
+                href="/finanzas?tab=conciliacion&subtab=por_pagar&tipo=REEMBOLSO"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs transition"
+              >
+                Pagar {solicitudes.filter((s) => s.estado === 'aprobado').length} Reembolso(s) en Excel →
+              </Link>
+            )}
+            {beneficios.filter((b) => b.estado === 'APROBADO' && !b.nomina_masiva_id).length > 0 && (
+              <Link
+                href="/finanzas?tab=conciliacion&subtab=por_pagar&tipo=BENEFICIO"
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-xs transition"
+              >
+                Pagar {beneficios.filter((b) => b.estado === 'APROBADO' && !b.nomina_masiva_id).length} Beneficio(s) en Excel →
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Selector de Tipo de Aprobación con contadores en vivo */}
       <div className="bg-white p-1.5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-wrap gap-1.5">
         {(

@@ -61,7 +61,6 @@ interface ModalesBeneficiosProps {
 
   modalExportarTesoreria: ExportarTesoreriaData | null;
   setModalExportarTesoreria: (doc: ExportarTesoreriaData | null) => void;
-  onDescargarExcelNomina?: (nominaId: number) => void;
 }
 
 export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
@@ -99,7 +98,6 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
 
   modalExportarTesoreria,
   setModalExportarTesoreria,
-  onDescargarExcelNomina,
 }) => {
   return (
     <>
@@ -824,15 +822,6 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                   >
                     Ir a Pagar / Subir Excel en Finanzas →
                   </Link>
-                )}
-                {modalExportarTesoreria.nomina_id && onDescargarExcelNomina && (
-                  <button
-                    type="button"
-                    onClick={() => onDescargarExcelNomina(modalExportarTesoreria.nomina_id!)}
-                    className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition cursor-pointer"
-                  >
-                    Descargar Excel CSV
-                  </button>
                 )}
                 <button
                   onClick={() => setModalExportarTesoreria(null)}

@@ -4,7 +4,7 @@ import re
 from typing import Dict, List, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -928,7 +928,14 @@ class ConciliacionService:
             select(PagoReembolso, SolicitudReembolso, User)
             .join(SolicitudReembolso, PagoReembolso.solicitud_id == SolicitudReembolso.id)
             .join(User, SolicitudReembolso.socio_id == User.id)
-            .where(PagoReembolso.recepcion_conforme == False)  # noqa: E712
+            .where(
+                PagoReembolso.recepcion_conforme == False,  # noqa: E712
+                or_(
+                    PagoReembolso.metodo_pago.ilike("%cheque%"),
+                    PagoReembolso.metodo_pago.is_(None),
+                    PagoReembolso.metodo_pago == "",
+                ),
+            )
             .order_by(PagoReembolso.fecha_pago.asc())
         )
         rows = (await db.execute(stmt)).all()

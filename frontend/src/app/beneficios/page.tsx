@@ -397,30 +397,6 @@ export default function BeneficiosPage() {
     }
   };
 
-  const descargarCsvAutenticado = async (endpoint: string, fallbackFilename: string) => {
-    setErrorMsg(null);
-    try {
-      const res = await fetch(`${API_BASE_URL}${endpoint}`, { headers: authHeaders });
-      if (!res.ok) {
-        throw new Error(await res.text() || 'No fue posible descargar el archivo.');
-      }
-      const disp = res.headers.get('Content-Disposition') || '';
-      const match = disp.match(/filename="?([^"]+)"?/i);
-      const filename = match?.[1] || fallbackFilename;
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (err: unknown) {
-      setErrorMsg(getErrorMessage(err) || 'Error al descargar el archivo Excel/CSV.');
-    }
-  };
-
   // [TEMPORAL_PRUEBAS] Quitar antes de la entrega final del proyecto
   const handleAnularNominaPruebas = async (nominaId: number) => {
     setErrorMsg(null);
@@ -606,18 +582,6 @@ export default function BeneficiosPage() {
           isEjecutando={isEjecutando}
           onSimularNomina={handleSimularNomina}
           onEjecutarNomina={handleEjecutarNomina}
-          onDescargarExcelNomina={(nominaId) =>
-            descargarCsvAutenticado(
-              `/beneficios/nominas/${nominaId}/excel`,
-              `Nomina_Pago_Masivo_${nominaId}.csv`
-            )
-          }
-          onDescargarPlantillaCartolaNomina={(nominaId) =>
-            descargarCsvAutenticado(
-              `/beneficios/nominas/${nominaId}/plantilla-cartola`,
-              `Plantilla_Cartola_Nomina_${nominaId}.csv`
-            )
-          }
           onAnularNominaPruebas={handleAnularNominaPruebas}
         />
       )}
@@ -661,12 +625,6 @@ export default function BeneficiosPage() {
 
         modalExportarTesoreria={modalExportarTesoreria}
         setModalExportarTesoreria={setModalExportarTesoreria}
-        onDescargarExcelNomina={(nominaId) =>
-          descargarCsvAutenticado(
-            `/beneficios/nominas/${nominaId}/excel`,
-            `Nomina_Pago_Masivo_${nominaId}.csv`
-          )
-        }
       />
 
       {/* Modal Institucional de Carencia en Beneficios Sociales (< 6 Meses) */}

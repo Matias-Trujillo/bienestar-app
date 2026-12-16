@@ -58,6 +58,7 @@ export interface SolicitudBeneficioItem {
   titulo_bono: string;
   monto_calculado: number;
   estado: string;
+  nomina_masiva_id?: number | null;
   motivo?: string | null;
   motivo_rechazo?: string | null;
   documento_tipo?: string | null;

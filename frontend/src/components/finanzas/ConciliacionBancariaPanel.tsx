@@ -130,6 +130,7 @@ interface MovimientoCartolaParsed {
 interface PagoPendienteItem {
   id_registro: string;
   origen_tipo: 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO';
+  categoria_tramite?: string;
   nomina_masiva_id?: number | null;
   codigo_lote: string;
   tipo_solicitud: string;
@@ -187,6 +188,7 @@ interface Props {
   nomina: NominaResponse | null;
   initialSubTab?: 'cod47' | 'bancoestado' | 'por_pagar';
   initialNominaId?: number | null;
+  initialTipoPago?: 'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO';
   onRefreshFinanzas?: () => Promise<void>;
 }
 
@@ -267,6 +269,7 @@ export default function ConciliacionBancariaPanel({
   nomina,
   initialSubTab,
   initialNominaId,
+  initialTipoPago,
   onRefreshFinanzas,
 }: Props) {
   const anioActual = new Date().getFullYear();
@@ -285,7 +288,9 @@ export default function ConciliacionBancariaPanel({
     initialSubTab || 'cod47'
   );
   const [filtroNominaId, setFiltroNominaId] = useState<number | null>(initialNominaId ?? null);
-  const [filtroTipoPago, setFiltroTipoPago] = useState<'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO'>('TODOS');
+  const [filtroTipoPago, setFiltroTipoPago] = useState<'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO'>(
+    initialTipoPago || 'TODOS'
+  );
   const [pagosPendientes, setPagosPendientes] = useState<PagosPendientesResumen | null>(null);
   const [cargandoPagos, setCargandoPagos] = useState(false);
   const [descargandoExcel, setDescargandoExcel] = useState(false);
@@ -364,7 +369,10 @@ export default function ConciliacionBancariaPanel({
     if (initialNominaId !== undefined) {
       setFiltroNominaId(initialNominaId ?? null);
     }
-  }, [initialSubTab, initialNominaId]);
+    if (initialTipoPago) {
+      setFiltroTipoPago(initialTipoPago);
+    }
+  }, [initialSubTab, initialNominaId, initialTipoPago]);
 
   const cargarPagosPendientes = useCallback(async () => {
     if (!token) return;
@@ -394,17 +402,20 @@ export default function ConciliacionBancariaPanel({
     cargarPagosPendientes();
   }, [cargarPagosPendientes]);
 
-  const handleDescargarExcelPorPagar = async () => {
+  const handleDescargarExcelPorPagar = async (
+    tipoOverride?: 'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO'
+  ) => {
     if (!token) return;
     setDescargandoExcel(true);
     setMensajeError(null);
     try {
+      const tipoAplicar = tipoOverride ?? filtroTipoPago;
       const params = new URLSearchParams();
-      if (filtroNominaId) {
+      if (filtroNominaId && tipoAplicar !== 'BENEFICIO' && tipoAplicar !== 'REEMBOLSO') {
         params.set('nomina_id', String(filtroNominaId));
       }
-      if (filtroTipoPago !== 'TODOS') {
-        params.set('tipo', filtroTipoPago);
+      if (tipoAplicar !== 'TODOS') {
+        params.set('tipo', tipoAplicar);
       }
       const qs = params.toString();
       const resp = await fetch(
@@ -1801,20 +1812,31 @@ export default function ConciliacionBancariaPanel({
       {/* ==================== SUBTAB 3: POR PAGAR (EXCEL MASIVO CON SELECT) ==================== */}
       {subTab === 'por_pagar' && (
         <div className="space-y-5">
-          {/* Banner de filtro si viene directo desde una Nómina Masiva en Beneficios */}
-          {filtroNominaId !== null && (
+          {/* Banner de filtro si viene directo desde Beneficios, Aprobaciones o Nómina Masiva */}
+          {(filtroNominaId !== null || filtroTipoPago !== 'TODOS') && (
             <div className="px-4 py-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2 text-indigo-900">
                 <Filter className="h-4 w-4 text-indigo-600 shrink-0" />
                 <span>
-                  Mostrando cuentas por pagar filtradas para la{' '}
-                  <strong>Nómina Masiva #{filtroNominaId}</strong>. Puedes descargar su Excel y subirlo
-                  aquí mismo para marcar los pagos o rebotes.
+                  Filtro activo:{' '}
+                  <strong>
+                    {filtroNominaId !== null
+                      ? `Nómina Masiva #${filtroNominaId}`
+                      : filtroTipoPago === 'BENEFICIO'
+                      ? 'Solo Beneficios Individuales Aprobados'
+                      : filtroTipoPago === 'REEMBOLSO'
+                      ? 'Solo Reembolsos Médicos Aprobados'
+                      : 'Solo Nóminas Masivas'}
+                  </strong>
+                  . El Excel descargado incluirá exactamente estas cuentas con el detalle de cada trámite.
                 </span>
               </div>
               <button
                 type="button"
-                onClick={() => setFiltroNominaId(null)}
+                onClick={() => {
+                  setFiltroNominaId(null);
+                  setFiltroTipoPago('TODOS');
+                }}
                 className="px-3 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 font-semibold hover:bg-indigo-100 cursor-pointer"
               >
                 Ver todas las cuentas por pagar
@@ -1907,16 +1929,48 @@ export default function ConciliacionBancariaPanel({
                   <button
                     type="button"
                     disabled={descargandoExcel || (pagosPendientes?.total_pendientes ?? 0) === 0}
-                    onClick={handleDescargarExcelPorPagar}
+                    onClick={() => handleDescargarExcelPorPagar()}
                     className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0c2b45] to-indigo-700 hover:opacity-95 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     <Download className="h-4 w-4" />
                     <span>
                       {descargandoExcel
                         ? 'Generando .xlsx...'
-                        : `Descargar Excel Por Pagar (${pagosPendientes?.total_pendientes ?? 0})`}
+                        : `Descargar Excel ${
+                            filtroTipoPago === 'TODOS'
+                              ? 'Por Pagar'
+                              : filtroTipoPago === 'BENEFICIO'
+                              ? 'Solo Beneficios'
+                              : filtroTipoPago === 'REEMBOLSO'
+                              ? 'Solo Reembolsos'
+                              : 'Solo Masivos'
+                          } (${pagosPendientes?.total_pendientes ?? 0})`}
                     </span>
                   </button>
+                  {filtroNominaId === null && filtroTipoPago === 'TODOS' && (
+                    <>
+                      {(pagosPendientes?.total_beneficios_ind ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          disabled={descargandoExcel}
+                          onClick={() => handleDescargarExcelPorPagar('BENEFICIO')}
+                          className="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#006799] border border-sky-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Solo Beneficios Ind. ({pagosPendientes?.total_beneficios_ind})
+                        </button>
+                      )}
+                      {(pagosPendientes?.total_reembolsos ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          disabled={descargandoExcel}
+                          onClick={() => handleDescargarExcelPorPagar('REEMBOLSO')}
+                          className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#166534] border border-emerald-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Solo Reembolsos ({pagosPendientes?.total_reembolsos})
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -2007,7 +2061,7 @@ export default function ConciliacionBancariaPanel({
                 {resultadoImportExcel.total_aun_pendientes > 0 && (
                   <button
                     type="button"
-                    onClick={handleDescargarExcelPorPagar}
+                    onClick={() => handleDescargarExcelPorPagar()}
                     className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Download className="h-3.5 w-3.5" />
@@ -2169,8 +2223,24 @@ export default function ConciliacionBancariaPanel({
                             {item.socio_rut} • {item.departamento}
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-slate-700 font-medium">
-                          {item.tipo_solicitud}
+                        <td className="py-3 px-4 text-slate-700">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold mb-1 ${
+                              item.origen_tipo === 'MASIVO'
+                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                : item.origen_tipo === 'BENEFICIO'
+                                ? 'bg-sky-50 text-[#006799] border border-sky-200'
+                                : 'bg-emerald-50 text-[#166534] border border-emerald-200'
+                            }`}
+                          >
+                            {item.categoria_tramite ||
+                              (item.origen_tipo === 'MASIVO'
+                                ? 'Nómina Masiva'
+                                : item.origen_tipo === 'BENEFICIO'
+                                ? 'Beneficio Individual'
+                                : 'Reembolso Médico')}
+                          </span>
+                          <div className="font-medium">{item.tipo_solicitud}</div>
                         </td>
                         <td className="py-3 px-4 tabular-nums text-slate-600">
                           {item.fecha_aprobacion || '—'}
