@@ -230,7 +230,16 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     assert sol_rmb.estado == EstadoReembolso.PAGADO
     assert sol_ben.estado == "APROBADO"
 
-    # Verificar que socio cuyo pago fue LIQUIDADO ya lo ve, mientras el rebotado NO lo ve aún
+    # Verificar resumen Apartado Masivo durante PAGO_PARCIAL (barra de avance y monto pendiente real)
+    noms_pend = await ConciliacionService.listar_nominas_masivas_pendientes(db_session)
+    assert len(noms_pend) == 1
+    assert noms_pend[0].nomina_id == nomina.id
+    assert noms_pend[0].socios_pagados == 1
+    assert noms_pend[0].socios_pendientes == 1
+    assert noms_pend[0].socios_rebotados == 1
+    assert noms_pend[0].monto_pendiente_clp == 75000
+
+    # Verificar que socio cuyo pago fue LIQUIDADO ya lo ve con banco y comprobante, mientras el rebotado NO lo ve aún
     sols_s1 = await get_solicitudes(modo="socio", user=socio_habilitado, db=db_session)
     sols_s2 = await get_solicitudes(modo="socio", user=socio_2, db=db_session)
     sol_det1 = await db_session.scalar(
@@ -246,11 +255,13 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
         )
     )
     assert sol_det1 is not None and sol_det1.estado == "LIQUIDADO"
+    assert sol_det1.numero_cheque == "TRF-001"
+    assert bool(sol_det1.banco_emisor)
     assert sol_det2 is not None and sol_det2.estado == "APROBADO"
 
     lista_det1 = sols_s1 if det1.socio_id == socio_habilitado.id else sols_s2
     lista_det2 = sols_s1 if det2.socio_id == socio_habilitado.id else sols_s2
-    assert any(s.id == sol_det1.id for s in lista_det1)
+    assert any(s.id == sol_det1.id and s.estado == "LIQUIDADO" for s in lista_det1)
     assert all(s.id != sol_det2.id for s in lista_det2)
 
     # 6. Descargar SEGUNDO Excel: solo deben venir las 2 cuentas faltantes (MAS rebotado + BEN pendiente)
@@ -265,10 +276,9 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     ]
     assert set(ids_segundo_excel) == {f"MAS-{det2.id}", f"BEN-{sol_ben.id}"}
 
-    # 7. Marcar ambas cuentas restantes como PAGADO y validar cierre total de la Nómina Masiva
+    # 7. Marcar ambas cuentas restantes como PAGADO (sin escribir comprobante manual -> genera TRF-MAS automático)
     for r in range(2, 4):
         ws2.cell(row=r, column=estado_col, value="PAGADO")
-        ws2.cell(row=r, column=comp_col, value="TRF-FINAL")
 
     buf_mod2 = io.BytesIO()
     wb2.save(buf_mod2)
@@ -278,7 +288,7 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
         buf_mod2.getvalue(),
         "Pagos_Saldo.xlsx",
         usuario_admin,
-        referencia_general="LOTE-PRUEBA-2",
+        referencia_general="",
     )
     assert res_imp2.total_pagados == 2
     assert res_imp2.total_aun_pendientes == 0
@@ -289,9 +299,22 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     await db_session.refresh(det2)
     await db_session.refresh(sol_ben)
     await db_session.refresh(sol_rmb)
+    await db_session.refresh(sol_det2)
     assert nomina.estado == "PAGADA"
     assert det2.estado_pago == "PAGADO"
+    assert bool(det2.numero_cheque)
+    assert sol_det2.estado == "LIQUIDADO"
+    assert sol_det2.numero_cheque == det2.numero_cheque
+    assert bool(sol_det2.banco_emisor)
     assert sol_ben.estado == "LIQUIDADO"
+
+    # Ahora el segundo socio ya ve su bono masivo como LIQUIDADO (Pagado) en su cuenta
+    sols_det2_post = await get_solicitudes(
+        modo="socio",
+        user=socio_habilitado if det2.socio_id == socio_habilitado.id else socio_2,
+        db=db_session,
+    )
+    assert any(s.id == sol_det2.id and s.estado == "LIQUIDADO" for s in sols_det2_post)
 
     # Coherencia BD: transferencia masiva pagada por Excel NO debe aparecer en Cheques en Tránsito
     cheques_transito = await ConciliacionService.listar_cheques_en_transito(db_session)

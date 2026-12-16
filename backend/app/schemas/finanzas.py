@@ -219,6 +219,10 @@ class NominaMasivaPendienteOut(BaseModel):
     total_socios_beneficiados: int
     monto_unitario: int
     monto_total_liquidado: int
+    socios_pagados: int = 0
+    socios_pendientes: int = 0
+    socios_rebotados: int = 0
+    monto_pendiente_clp: int = 0
     estado: str
     decreto_marco: Optional[str] = None
     created_at: str

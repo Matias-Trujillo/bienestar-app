@@ -134,7 +134,7 @@ export default function FinanzasPage() {
   const anioActual = new Date().getFullYear();
 
   const [tabActiva, setTabActiva] = useState<TabFinanzas>('dashboard');
-  const [subTabConciliacion, setSubTabConciliacion] = useState<'cod47' | 'bancoestado' | 'por_pagar'>('cod47');
+  const [subTabConciliacion, setSubTabConciliacion] = useState<'cod47' | 'pagos_bancos'>('cod47');
   const [nominaPorPagarFiltroId, setNominaPorPagarFiltroId] = useState<number | null>(null);
   const [tipoPorPagarFiltro, setTipoPorPagarFiltro] = useState<'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO'>('TODOS');
   const [totalPorPagar, setTotalPorPagar] = useState<number>(0);
@@ -185,14 +185,25 @@ export default function FinanzasPage() {
     const nomIdParam = params.get('nomina_id');
     const tipoParam = (params.get('tipo') || '').toUpperCase();
 
-    if (tabParam === 'conciliacion' || subTabParam === 'por_pagar') {
+    if (
+      tabParam === 'conciliacion' ||
+      subTabParam === 'por_pagar' ||
+      subTabParam === 'bancoestado' ||
+      subTabParam === 'pagos_bancos'
+    ) {
       setTabActiva('conciliacion');
     } else if (tabParam === 'utm' || tabParam === 'nomina' || tabParam === 'dashboard') {
       setTabActiva(tabParam);
     }
 
-    if (subTabParam === 'por_pagar' || subTabParam === 'bancoestado' || subTabParam === 'cod47') {
-      setSubTabConciliacion(subTabParam);
+    if (
+      subTabParam === 'por_pagar' ||
+      subTabParam === 'bancoestado' ||
+      subTabParam === 'pagos_bancos'
+    ) {
+      setSubTabConciliacion('pagos_bancos');
+    } else if (subTabParam === 'cod47') {
+      setSubTabConciliacion('cod47');
     }
 
     if (

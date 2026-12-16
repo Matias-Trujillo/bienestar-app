@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   Banknote,
   Building2,
@@ -66,36 +67,13 @@ interface NominaMasivaPendiente {
   total_socios_beneficiados: number;
   monto_unitario: number;
   monto_total_liquidado: number;
+  socios_pagados?: number;
+  socios_pendientes?: number;
+  socios_rebotados?: number;
+  monto_pendiente_clp?: number;
   estado: string;
   decreto_marco?: string | null;
   created_at: string;
-}
-
-interface CartolaResultado {
-  archivo_nombre: string;
-  total_movimientos_leidos: number;
-  total_cheques_conciliados: number;
-  monto_total_conciliado: number;
-  cheques_conciliados: {
-    solicitud_id: number;
-    codigo_reembolso: string;
-    socio_nombre: string;
-    numero_cheque: string;
-    monto_reembolso: number;
-    fecha_cobro_banco: string;
-  }[];
-  total_nominas_conciliadas?: number;
-  nominas_conciliadas?: {
-    nomina_id: number;
-    codigo: string;
-    titulo: string;
-    periodo: string;
-    socios_pagados: number;
-    monto_total_pagado: number;
-    fecha_pago_banco: string;
-    referencia_banco: string;
-  }[];
-  sin_coincidencia: number;
 }
 
 interface FilaCod47Parsed {
@@ -104,13 +82,6 @@ interface FilaCod47Parsed {
   monto_esperado: number;
   monto_descontado: number;
   observacion: string;
-}
-
-interface MovimientoCartolaParsed {
-  fecha: string;
-  descripcion: string;
-  numero_documento: string;
-  monto_cargo: number;
 }
 
 interface PagoPendienteItem {
@@ -174,7 +145,7 @@ interface Props {
   token: string | null;
   userRol?: string;
   nomina: NominaResponse | null;
-  initialSubTab?: 'cod47' | 'bancoestado' | 'por_pagar';
+  initialSubTab?: 'cod47' | 'pagos_bancos' | 'bancoestado' | 'por_pagar';
   initialNominaId?: number | null;
   initialTipoPago?: 'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO';
   onRefreshFinanzas?: () => Promise<void>;
@@ -272,8 +243,8 @@ export default function ConciliacionBancariaPanel({
     'SUPERUSUARIO',
   ]).has(rolUpper);
 
-  const [subTab, setSubTab] = useState<'cod47' | 'bancoestado' | 'por_pagar'>(
-    initialSubTab || 'cod47'
+  const [subTab, setSubTab] = useState<'cod47' | 'pagos_bancos'>(
+    initialSubTab === 'cod47' || !initialSubTab ? 'cod47' : 'pagos_bancos'
   );
   const [filtroNominaId, setFiltroNominaId] = useState<number | null>(initialNominaId ?? null);
   const [filtroTipoPago, setFiltroTipoPago] = useState<'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO'>(
@@ -313,12 +284,6 @@ export default function ConciliacionBancariaPanel({
   const [montoReg, setMontoReg] = useState('');
   const [guardandoReg, setGuardandoReg] = useState(false);
 
-  // Estado formulario Cartola BancoEstado
-  const [archivoCartolaNombre, setArchivoCartolaNombre] = useState('');
-  const [movimientosCartola, setMovimientosCartola] = useState<MovimientoCartolaParsed[]>([]);
-  const [procesandoCartola, setProcesandoCartola] = useState(false);
-  const [resultadoCartola, setResultadoCartola] = useState<CartolaResultado | null>(null);
-
   // Mensajes modernos
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
   const [mensajeError, setMensajeError] = useState<string | null>(null);
@@ -347,7 +312,7 @@ export default function ConciliacionBancariaPanel({
 
   useEffect(() => {
     if (initialSubTab) {
-      setSubTab(initialSubTab);
+      setSubTab(initialSubTab === 'cod47' ? 'cod47' : 'pagos_bancos');
     }
     if (initialNominaId !== undefined) {
       setFiltroNominaId(initialNominaId ?? null);
@@ -386,16 +351,18 @@ export default function ConciliacionBancariaPanel({
   }, [cargarPagosPendientes]);
 
   const handleDescargarExcelPorPagar = async (
-    tipoOverride?: 'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO'
+    tipoOverride?: 'TODOS' | 'MASIVO' | 'BENEFICIO' | 'REEMBOLSO',
+    nominaIdOverride?: number | null
   ) => {
     if (!token) return;
     setDescargandoExcel(true);
     setMensajeError(null);
     try {
       const tipoAplicar = tipoOverride ?? filtroTipoPago;
+      const nominaAplicar = nominaIdOverride !== undefined ? nominaIdOverride : filtroNominaId;
       const params = new URLSearchParams();
-      if (filtroNominaId && tipoAplicar !== 'BENEFICIO' && tipoAplicar !== 'REEMBOLSO') {
-        params.set('nomina_id', String(filtroNominaId));
+      if (nominaAplicar && tipoAplicar !== 'BENEFICIO' && tipoAplicar !== 'REEMBOLSO') {
+        params.set('nomina_id', String(nominaAplicar));
       }
       if (tipoAplicar !== 'TODOS') {
         params.set('tipo', tipoAplicar);
@@ -584,46 +551,6 @@ export default function ConciliacionBancariaPanel({
           '15.678.901-2;"Funcionario Ejemplo 2";750000;30000;36000;"Ejemplo aumento de sueldo (+20%)"',
         ];
     descargarCsv(`Plantilla_RRHH_Cod47_${periodo}.csv`, [header, ...rows]);
-  };
-
-  const descargarArchivoNomina = async (endpoint: string, fallback: string) => {
-    if (!token) return;
-    setMensajeError(null);
-    try {
-      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error((await res.text()) || 'No fue posible descargar el archivo.');
-      const disp = res.headers.get('Content-Disposition') || '';
-      const match = disp.match(/filename="?([^"]+)"?/i);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = match?.[1] || fallback;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (err: unknown) {
-      setMensajeError(err instanceof Error ? err.message : 'Error al descargar archivo.');
-    }
-  };
-
-  const descargarPlantillaCartola = () => {
-    const hoy = new Date().toISOString().slice(0, 10);
-    const header = 'Fecha;Descripcion;Numero_Documento;Cargo';
-    const rows: string[] = [];
-    for (const n of nominasPendientes) {
-      rows.push(
-        `${hoy};"TRANSFERENCIA MASIVA ${n.titulo.toUpperCase()} - LOTE ${n.codigo}";${n.codigo};${n.monto_total_liquidado}`
-      );
-    }
-    if (rows.length === 0) {
-      rows.push(`${hoy};"TRANSFERENCIA BANCARIA COMPROBANTE TRF-0045123";0045123;32000`);
-    }
-    rows.push(`${hoy};"COMISION MANTENCION CUENTA BANCARIA";;3500`);
-    descargarCsv(`Plantilla_Cartola_Bancos_${hoy}.csv`, [header, ...rows]);
   };
 
   const handleSubirArchivoCod47 = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -859,110 +786,6 @@ export default function ConciliacionBancariaPanel({
     }
   };
 
-  const handleSubirCartola = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setMensajeError(null);
-    setResultadoCartola(null);
-
-    const texto = await file.text();
-    const lineas = texto
-      .replace(/^\uFEFF/, '')
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-
-    if (lineas.length < 2) {
-      setMensajeError('La cartola bancaria debe tener encabezado y al menos un movimiento.');
-      return;
-    }
-
-    const sep = lineas[0].includes(';') ? ';' : ',';
-    const headersNorm = splitCsvLine(lineas[0], sep).map(normalizarHeader);
-    const idxFecha = buscarColumna(headersNorm, ['fecha']);
-    const idxDesc = buscarColumna(
-      headersNorm,
-      ['desc', 'glosa', 'detalle', 'movimiento'],
-      idxFecha !== -1 ? [idxFecha] : []
-    );
-    const idxDoc = buscarColumna(
-      headersNorm,
-      ['doc', 'comprobante', 'transferencia', 'numero', 'nro', 'folio', 'lote', 'codigo'],
-      [idxFecha, idxDesc].filter((i) => i !== -1)
-    );
-    const idxCargo = buscarColumna(
-      headersNorm,
-      ['cargo', 'debito', 'egreso', 'giro', 'monto'],
-      [idxFecha, idxDesc, idxDoc].filter((i) => i !== -1)
-    );
-
-    const movs: MovimientoCartolaParsed[] = [];
-    for (let i = 1; i < lineas.length; i += 1) {
-      const cols = splitCsvLine(lineas[i], sep);
-      if (cols.length < 3) continue;
-      const colFecha = idxFecha !== -1 ? idxFecha : 0;
-      const colDesc = idxDesc !== -1 ? idxDesc : 1;
-      const colDoc = idxDoc !== -1 ? idxDoc : cols.length >= 4 ? 2 : -1;
-      const colCargo = idxCargo !== -1 ? idxCargo : cols.length >= 4 ? 3 : 2;
-      const monto = parseMontoClp(cols[colCargo] || '0');
-      if (monto <= 0) continue;
-      movs.push({
-        fecha: cols[colFecha] || '',
-        descripcion: cols[colDesc] || '',
-        numero_documento: colDoc !== -1 ? cols[colDoc] || '' : '',
-        monto_cargo: monto,
-      });
-    }
-
-    if (movs.length === 0) {
-      setMensajeError('No se detectaron movimientos de cargo válidos en la cartola.');
-      return;
-    }
-
-    setArchivoCartolaNombre(file.name);
-    setMovimientosCartola(movs);
-    e.target.value = '';
-  };
-
-  const handleConciliarCartola = async () => {
-    if (!token || movimientosCartola.length === 0) return;
-    setProcesandoCartola(true);
-    setMensajeError(null);
-    setMensajeOk(null);
-    try {
-      const res = await fetchFromApi<CartolaResultado>('/finanzas/conciliacion/cartola-bancoestado', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          archivo_nombre: archivoCartolaNombre || 'cartola_bancos.csv',
-          movimientos: movimientosCartola,
-        }),
-      });
-      setResultadoCartola(res);
-      const nomCount = res.total_nominas_conciliadas || 0;
-      setMensajeOk(
-        `Cartola procesada: ${res.total_cheques_conciliados} transferencia(s) y ${nomCount} nómina(s) masiva(s) marcados como PAGADO por ${formatClp(
-          res.monto_total_conciliado
-        )}.`
-      );
-      setMovimientosCartola([]);
-      setArchivoCartolaNombre('');
-      await Promise.all([cargarDatos(), onRefreshFinanzas?.()]);
-    } catch (err: unknown) {
-      setMensajeError(err instanceof Error ? err.message : 'No fue posible procesar la cartola bancaria.');
-    } finally {
-      setProcesandoCartola(false);
-    }
-  };
-
-  const montoNominasPendientesTotal = nominasPendientes.reduce(
-    (acc, n) => acc + (n.monto_total_liquidado || 0),
-    0
-  );
-
   return (
     <div className="space-y-5">
       {/* Mensajes globales */}
@@ -994,8 +817,8 @@ export default function ConciliacionBancariaPanel({
         </div>
       )}
 
-      {/* Selector de sub-flujo HU-07 */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* Selector unificado de 2 sub-flujos HU-07: Ingresos RRHH vs Pagos Bancarios y Por Pagar */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <button
           type="button"
           onClick={() => setSubTab('cod47')}
@@ -1019,36 +842,8 @@ export default function ConciliacionBancariaPanel({
 
         <button
           type="button"
-          onClick={() => setSubTab('bancoestado')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${subTab === 'bancoestado'
-              ? 'bg-emerald-50/70 border-[#166534] shadow-xs'
-              : 'bg-white border-slate-200 hover:bg-slate-50'
-            }`}
-        >
-          <div className="h-10 w-10 rounded-xl bg-emerald-100 text-[#166534] flex items-center justify-center shrink-0">
-            <Building2 className="h-5 w-5" />
-          </div>
-          <div className="flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-900">
-                2. Cartola Bancaria — Lotes y Transf.
-              </span>
-              {nominasPendientes.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 tabular-nums">
-                  {nominasPendientes.length} lote(s)
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Cruce por Cartola para cerrar transferencias y lotes masivos bancarios.
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSubTab('por_pagar')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${subTab === 'por_pagar'
+          onClick={() => setSubTab('pagos_bancos')}
+          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${subTab === 'pagos_bancos'
               ? 'bg-indigo-50/80 border-indigo-600 shadow-xs'
               : 'bg-white border-slate-200 hover:bg-slate-50'
             }`}
@@ -1057,18 +852,25 @@ export default function ConciliacionBancariaPanel({
             <Banknote className="h-5 w-5" />
           </div>
           <div className="flex-1">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-900">
-                3. Por Pagar (Excel Masivo)
+                2. Pagos Bancarios y Por Pagar (Masivos e Individuales)
               </span>
-              {(pagosPendientes?.total_pendientes ?? 0) > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white tabular-nums">
-                  {pagosPendientes?.total_pendientes} por pagar
-                </span>
-              )}
+              <div className="flex items-center gap-1.5">
+                {nominasPendientes.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 tabular-nums">
+                    {nominasPendientes.length} lote(s) masivos
+                  </span>
+                )}
+                {(pagosPendientes?.total_pendientes ?? 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white tabular-nums">
+                    {pagosPendientes?.total_pendientes} por pagar
+                  </span>
+                )}
+              </div>
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Descarga Excel `.xlsx` con selector PAGADO / REBOTADO y sube aquí para liquidar.
+              Apartado masivo (Invierno/Navidad), beneficios y reembolsos aprobados: descarga Excel .xlsx con Banco/Cuenta y marca PAGADO o REBOTADO uno a uno.
             </p>
           </div>
         </button>
@@ -1505,220 +1307,10 @@ export default function ConciliacionBancariaPanel({
         </div>
       )}
 
-      {/* SUB-TAB 2: CARTOLA BANCOESTADO (TRANSFERENCIAS Y LOTES MASIVOS) */}
-      {subTab === 'bancoestado' && (
+      {/* ==================== SUBTAB 2 UNIFICADA: PAGOS BANCARIOS Y POR PAGAR ==================== */}
+      {subTab === 'pagos_bancos' && (
         <div className="space-y-5">
-          {/* Resumen Nóminas Masivas Pendientes */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="card-modern p-4">
-              <span className="text-xs text-slate-500 font-medium">Bonos Masivos Por Pagar</span>
-              <div className="text-xl font-extrabold text-indigo-700 tabular-nums mt-1">
-                {nominasPendientes.length} lote(s)
-              </div>
-              <span className="text-[11px] text-slate-500 tabular-nums">
-                Total: {formatClp(montoNominasPendientesTotal)}
-              </span>
-            </div>
-            <div className="card-modern p-4">
-              <span className="text-xs text-slate-500 font-medium">Modalidad Oficial de Pago</span>
-              <div className="text-xl font-extrabold text-[#166534] mt-1">
-                100% Transferencia Bancaria
-              </div>
-              <span className="text-[11px] text-slate-500">
-                Sin emisión de cheques ni documentos en tránsito
-              </span>
-            </div>
-          </div>
-
-          {/* Importador de Cartola BancoEstado */}
-          {puedeOperar && (
-            <div className="card-modern p-5 sm:p-6 space-y-4 text-xs">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Subir Cartola Bancaria (Transferencias y Lotes Masivos)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Cruza automáticamente transferencias y lotes masivos de Bono Invierno / Navidad para pasarlos al estado <strong>PAGADO</strong>.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={descargarPlantillaCartola}
-                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Descargar Plantilla Cartola</span>
-                </button>
-              </div>
-
-              <div className="p-4 rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <Upload className="h-5 w-5 text-[#166534] shrink-0" />
-                  <div>
-                    <div className="font-semibold text-slate-800">
-                      {archivoCartolaNombre || 'Seleccionar Cartola Bancaria (CSV)'}
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {movimientosCartola.length > 0
-                        ? `${movimientosCartola.length} movimiento(s) de cargo detectados listos para cruzar`
-                        : 'Columnas: Fecha;Descripcion;Numero_Documento;Cargo'}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <label className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer">
-                    Elegir Cartola CSV
-                    <input
-                      type="file"
-                      accept=".csv,.txt"
-                      onChange={handleSubirCartola}
-                      className="hidden"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    disabled={procesandoCartola || movimientosCartola.length === 0}
-                    onClick={handleConciliarCartola}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#166534] to-emerald-600 hover:opacity-95 text-white font-semibold cursor-pointer disabled:opacity-50"
-                  >
-                    {procesandoCartola ? 'Cruzando...' : 'Cruzar Cartola en Lote'}
-                  </button>
-                </div>
-              </div>
-
-              {resultadoCartola && (
-                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                  <div className="font-bold text-slate-900">
-                    Resultado del Cruce ({resultadoCartola.archivo_nombre}):{' '}
-                    <span className="text-[#166534]">
-                      {resultadoCartola.total_cheques_conciliados} transferencia(s) y{' '}
-                      {resultadoCartola.total_nominas_conciliadas || 0} nómina(s) masiva(s) por{' '}
-                      {formatClp(resultadoCartola.monto_total_conciliado)}
-                    </span>
-                  </div>
-                  {resultadoCartola.nominas_conciliadas &&
-                    resultadoCartola.nominas_conciliadas.length > 0 && (
-                      <ul className="space-y-1 text-[11px] text-indigo-900 bg-indigo-50/70 p-2.5 rounded-lg border border-indigo-200">
-                        {resultadoCartola.nominas_conciliadas.map((n) => (
-                          <li key={n.nomina_id}>
-                            ✓ <span className="font-mono font-bold">{n.codigo}</span> — {n.titulo} (
-                            <strong>{n.socios_pagados} socios → PAGADO</strong>) por{' '}
-                            <span className="font-bold text-[#166534]">
-                              {formatClp(n.monto_total_pagado)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  {resultadoCartola.cheques_conciliados.length > 0 && (
-                    <ul className="space-y-1 text-[11px] text-slate-700">
-                      {resultadoCartola.cheques_conciliados.map((c) => (
-                        <li key={c.solicitud_id}>
-                          ✓ <span className="font-semibold">{c.codigo_reembolso}</span> — Transferencia N°{' '}
-                          <span className="font-semibold">{c.numero_cheque}</span> ({c.socio_nombre}) por{' '}
-                          <span className="font-bold text-[#166534]">{formatClp(c.monto_reembolso)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Bandeja de Nóminas Masivas Pendientes de Pago en Cartola */}
-          <div className="card-modern overflow-hidden">
-            <div className="p-5 sm:px-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  Nóminas Masivas de Bonos Pendientes de Pago (Invierno / Navidad)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Lotes emitidos desde Beneficios Sociales esperando cruce de pago en Cartola Bancaria.
-                </p>
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 tabular-nums">
-                {nominasPendientes.length} pendiente(s)
-              </span>
-            </div>
-            {nominasPendientes.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
-                No hay nóminas masivas de bonos pendientes de pago en este momento.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50/80 text-slate-600 font-semibold">
-                      <th className="py-3 px-4">Código Lote y Bono</th>
-                      <th className="py-3 px-4">Período</th>
-                      <th className="py-3 px-4 text-right">Socios</th>
-                      <th className="py-3 px-4 text-right">Monto c/u</th>
-                      <th className="py-3 px-4 text-right">Total a Pagar</th>
-                      <th className="py-3 px-4 text-right">Excel / Plantilla</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {nominasPendientes.map((n) => (
-                      <tr key={n.nomina_id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-4">
-                          <div className="font-mono font-bold text-indigo-900">{n.codigo}</div>
-                          <div className="text-slate-600">{n.titulo}</div>
-                        </td>
-                        <td className="py-3 px-4 text-slate-700">{n.periodo}</td>
-                        <td className="py-3 px-4 text-right font-bold tabular-nums">
-                          {n.total_socios_beneficiados}
-                        </td>
-                        <td className="py-3 px-4 text-right tabular-nums">
-                          {formatClp(n.monto_unitario)}
-                        </td>
-                        <td className="py-3 px-4 text-right font-extrabold text-[#0c2b45] tabular-nums">
-                          {formatClp(n.monto_total_liquidado)}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                descargarArchivoNomina(
-                                  `/beneficios/nominas/${n.nomina_id}/excel`,
-                                  `Nomina_Pago_Masivo_${n.codigo}.csv`
-                                )
-                              }
-                              className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#166534] border border-emerald-200 font-semibold cursor-pointer"
-                            >
-                              Excel Pago
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                descargarArchivoNomina(
-                                  `/beneficios/nominas/${n.nomina_id}/plantilla-cartola`,
-                                  `Plantilla_Cartola_${n.codigo}.csv`
-                                )
-                              }
-                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
-                            >
-                              Plantilla Cartola
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-        </div>
-      )}
-
-      {/* ==================== SUBTAB 3: POR PAGAR (EXCEL MASIVO CON SELECT) ==================== */}
-      {subTab === 'por_pagar' && (
-        <div className="space-y-5">
-          {/* Banner de filtro si viene directo desde Beneficios, Aprobaciones o Nómina Masiva */}
+          {/* Banner de filtro si viene directo desde Beneficios, Aprobaciones o Apartado Masivo */}
           {(filtroNominaId !== null || filtroTipoPago !== 'TODOS') && (
             <div className="px-4 py-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2 text-indigo-900">
@@ -1750,9 +1342,20 @@ export default function ConciliacionBancariaPanel({
             </div>
           )}
 
-          {/* KPIs Resumen de Deuda Por Pagar */}
+          {/* Bloque A: KPIs Resumen Interactivos (clic filtra al instante) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-[#0c2b45] text-white shadow-sm">
+            <button
+              type="button"
+              onClick={() => {
+                setFiltroNominaId(null);
+                setFiltroTipoPago('TODOS');
+              }}
+              className={`p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-[#0c2b45] text-white shadow-sm text-left cursor-pointer transition hover:opacity-95 ${
+                filtroTipoPago === 'TODOS' && filtroNominaId === null
+                  ? 'ring-2 ring-sky-400 ring-offset-1'
+                  : ''
+              }`}
+            >
               <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-200">
                 Total Por Pagar Pendiente
               </div>
@@ -1767,11 +1370,22 @@ export default function ConciliacionBancariaPanel({
                   </span>
                 )}
               </div>
-            </div>
+            </button>
 
-            <div className="p-4 rounded-2xl bg-white border border-indigo-200/80 shadow-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setFiltroNominaId(null);
+                setFiltroTipoPago('MASIVO');
+              }}
+              className={`p-4 rounded-2xl bg-white border text-left cursor-pointer transition hover:bg-indigo-50/40 shadow-xs ${
+                filtroTipoPago === 'MASIVO' && filtroNominaId === null
+                  ? 'border-indigo-600 ring-2 ring-indigo-200'
+                  : 'border-indigo-200/80'
+              }`}
+            >
               <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700">
-                Nóminas Masivas (Bonos)
+                Apartado Masivo (Bonos)
               </div>
               <div className="text-lg font-extrabold text-slate-900 mt-1 tabular-nums">
                 {formatClp(pagosPendientes?.monto_masivos ?? 0)}
@@ -1779,9 +1393,20 @@ export default function ConciliacionBancariaPanel({
               <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
                 {pagosPendientes?.total_masivos ?? 0} cuenta(s) (Invierno / Navidad)
               </div>
-            </div>
+            </button>
 
-            <div className="p-4 rounded-2xl bg-white border border-sky-200/80 shadow-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setFiltroNominaId(null);
+                setFiltroTipoPago('BENEFICIO');
+              }}
+              className={`p-4 rounded-2xl bg-white border text-left cursor-pointer transition hover:bg-sky-50/40 shadow-xs ${
+                filtroTipoPago === 'BENEFICIO'
+                  ? 'border-[#006799] ring-2 ring-sky-200'
+                  : 'border-sky-200/80'
+              }`}
+            >
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[#006799]">
                 Beneficios Individuales
               </div>
@@ -1791,9 +1416,20 @@ export default function ConciliacionBancariaPanel({
               <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
                 {pagosPendientes?.total_beneficios_ind ?? 0} solicitud(es) por pagar
               </div>
-            </div>
+            </button>
 
-            <div className="p-4 rounded-2xl bg-white border border-emerald-200/80 shadow-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setFiltroNominaId(null);
+                setFiltroTipoPago('REEMBOLSO');
+              }}
+              className={`p-4 rounded-2xl bg-white border text-left cursor-pointer transition hover:bg-emerald-50/40 shadow-xs ${
+                filtroTipoPago === 'REEMBOLSO'
+                  ? 'border-[#166534] ring-2 ring-emerald-200'
+                  : 'border-emerald-200/80'
+              }`}
+            >
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[#166534]">
                 Reembolsos Médicos
               </div>
@@ -1803,10 +1439,10 @@ export default function ConciliacionBancariaPanel({
               <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
                 {pagosPendientes?.total_reembolsos ?? 0} reembolso(s) aprobado(s)
               </div>
-            </div>
+            </button>
           </div>
 
-          {/* Pasos 1 y 2: Descargar Excel .xlsx con Select y Subir Excel Actualizado */}
+          {/* Bloque B: Paso 1 (Descargar Excel .xlsx editable) y Paso 2 (Subir Excel .xlsx y Liquidar) */}
           {puedeOperar && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* Paso 1: Descargar */}
@@ -1817,19 +1453,17 @@ export default function ConciliacionBancariaPanel({
                       PASO 1 • EXPORTAR EXCEL CON DESPLEGABLE
                     </span>
                     <h3 className="text-sm font-bold text-slate-900 mt-1.5">
-                      Descargar Planilla Excel (.xlsx) de Cuentas Por Pagar
+                      Descargar Planilla Excel (.xlsx) para Transferencias
                     </h3>
                   </div>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Al abrir el archivo en Excel, la columna{' '}
+                  Incluye <strong>Banco</strong>, <strong>N° Cuenta</strong> y un selector en{' '}
                   <code className="px-1.5 py-0.5 bg-slate-100 rounded font-bold text-indigo-700">
                     Estado_Pago
                   </code>{' '}
-                  incluye un selector desplegable (<strong>POR_PAGAR</strong>,{' '}
-                  <strong className="text-emerald-700">PAGADO</strong> o{' '}
-                  <strong className="text-rose-700">REBOTADO</strong>). Si una cuenta rebota o no se
-                  paga aún, seguirá aquí para descargar otro Excel solo con las faltantes.
+                  (<strong>POR_PAGAR</strong>, <strong className="text-emerald-700">PAGADO</strong> o{' '}
+                  <strong className="text-rose-700">REBOTADO</strong>) para editar socio por socio. Si queda pendiente o rebotado, seguirá aquí para el próximo Excel.
                 </p>
                 <div className="pt-1 flex flex-wrap items-center gap-2">
                   <button
@@ -1843,7 +1477,9 @@ export default function ConciliacionBancariaPanel({
                       {descargandoExcel
                         ? 'Generando .xlsx...'
                         : `Descargar Excel ${
-                            filtroTipoPago === 'TODOS'
+                            filtroNominaId !== null
+                              ? `Lote #${filtroNominaId}`
+                              : filtroTipoPago === 'TODOS'
                               ? 'Por Pagar'
                               : filtroTipoPago === 'BENEFICIO'
                               ? 'Solo Beneficios'
@@ -1855,6 +1491,16 @@ export default function ConciliacionBancariaPanel({
                   </button>
                   {filtroNominaId === null && filtroTipoPago === 'TODOS' && (
                     <>
+                      {(pagosPendientes?.total_masivos ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          disabled={descargandoExcel}
+                          onClick={() => handleDescargarExcelPorPagar('MASIVO')}
+                          className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Solo Masivos ({pagosPendientes?.total_masivos})
+                        </button>
+                      )}
                       {(pagosPendientes?.total_beneficios_ind ?? 0) > 0 && (
                         <button
                           type="button"
@@ -1926,7 +1572,7 @@ export default function ConciliacionBancariaPanel({
                 </div>
                 <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-500">
-                    Solo las filas en <strong>PAGADO</strong> descontarán deuda y pasarán a Pagado al socio.
+                    Las filas marcadas <strong>PAGADO</strong> pasan a Pagado también en la cuenta de cada socio.
                   </span>
                   <button
                     type="button"
@@ -1941,6 +1587,151 @@ export default function ConciliacionBancariaPanel({
               </div>
             </div>
           )}
+
+          {/* Bloque C: Apartado Masivo — Nóminas Masivas de Bonos (Invierno / Navidad) */}
+          <div className="card-modern overflow-hidden border border-indigo-200/70">
+            <div className="p-5 sm:px-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-indigo-50/35">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0 mt-0.5">
+                  <Building2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Apartado Masivo: Nóminas de Bonos (Invierno / Navidad)
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#166534] border border-emerald-200">
+                      100% Transferencia Bancaria
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 tabular-nums">
+                      {nominasPendientes.length} lote(s) activo(s)
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Descarga aquí directamente el Excel (.xlsx) editable por lote masivo (con Banco, N° Cuenta y selector PAGADO / REBOTADO / POR_PAGAR).
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/beneficios"
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold shrink-0 transition"
+              >
+                + Emitir Nueva Nómina en Beneficios →
+              </Link>
+            </div>
+
+            {nominasPendientes.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No hay nóminas masivas pendientes o en pago parcial en este momento. Cuando generes Bono de Invierno o Navidad en Beneficios Sociales aparecerá aquí para descargar su Excel `.xlsx`.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/80 text-slate-600 font-semibold">
+                      <th className="py-3 px-4">Lote / Bono</th>
+                      <th className="py-3 px-4">Período</th>
+                      <th className="py-3 px-4">Avance de Pago</th>
+                      <th className="py-3 px-4 text-right">Monto c/u</th>
+                      <th className="py-3 px-4 text-right">Saldo Pendiente</th>
+                      <th className="py-3 px-4 text-right">Acciones Masivas</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {nominasPendientes.map((n) => {
+                      const totalSocios = n.total_socios_beneficiados || 0;
+                      const pagados = n.socios_pagados ?? 0;
+                      const pendientes = n.socios_pendientes ?? totalSocios;
+                      const rebotados = n.socios_rebotados ?? 0;
+                      const montoPendiente = n.monto_pendiente_clp ?? n.monto_total_liquidado;
+                      const pctAvance =
+                        totalSocios > 0 ? Math.round((pagados / totalSocios) * 100) : 0;
+                      const filtradoAqui = filtroNominaId === n.nomina_id;
+
+                      return (
+                        <tr
+                          key={n.nomina_id}
+                          className={filtradoAqui ? 'bg-indigo-50/50' : 'hover:bg-slate-50/70'}
+                        >
+                          <td className="py-3 px-4">
+                            <div className="font-mono font-bold text-indigo-900">{n.codigo}</div>
+                            <div className="text-slate-700 font-medium">{n.titulo}</div>
+                          </td>
+                          <td className="py-3 px-4 text-slate-700">{n.periodo}</td>
+                          <td className="py-3 px-4 min-w-[180px]">
+                            <div className="flex items-center justify-between text-[11px] tabular-nums mb-1">
+                              <span className="font-semibold text-slate-700">
+                                {pagados} / {totalSocios} pagado(s)
+                              </span>
+                              <span className="font-bold text-indigo-700">{pctAvance}%</span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                              <div
+                                className="h-full bg-emerald-600 transition-all"
+                                style={{ width: `${pctAvance}%` }}
+                              />
+                            </div>
+                            <div className="text-[10px] text-slate-500 mt-1 tabular-nums">
+                              {pendientes} por pagar
+                              {rebotados > 0 && (
+                                <span className="ml-1.5 text-rose-700 font-bold">
+                                  ({rebotados} rebotado(s))
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right tabular-nums text-slate-700">
+                            {formatClp(n.monto_unitario)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-extrabold text-[#0c2b45] tabular-nums">
+                            {formatClp(montoPendiente)}
+                            {montoPendiente !== n.monto_total_liquidado && (
+                              <div className="text-[10px] font-normal text-slate-400">
+                                de {formatClp(n.monto_total_liquidado)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (filtradoAqui) {
+                                    setFiltroNominaId(null);
+                                    setFiltroTipoPago('TODOS');
+                                  } else {
+                                    setFiltroNominaId(n.nomina_id);
+                                    setFiltroTipoPago('MASIVO');
+                                  }
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer transition ${
+                                  filtradoAqui
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-white hover:bg-indigo-50 text-indigo-700 border-indigo-200'
+                                }`}
+                              >
+                                {filtradoAqui ? 'Quitando Filtro ✓' : 'Filtrar Lote Aquí'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={descargandoExcel}
+                                onClick={() => handleDescargarExcelPorPagar('MASIVO', n.nomina_id)}
+                                className="px-3 py-1.5 rounded-lg bg-[#0c2b45] hover:bg-indigo-700 text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                title="Descargar Excel (.xlsx) editable solo de este lote masivo"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                <span>Descargar Excel (.xlsx)</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
 
           {/* Resultado de la Última Importación Excel */}
           {resultadoImportExcel && (

@@ -483,14 +483,14 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Todas las nóminas emitidas pasan directo a la bandeja unificada{' '}
-              <strong>Finanzas → Por Pagar (Excel Masivo)</strong> para descargar el Excel oficial (.xlsx) y liquidar o registrar rebotes.
+              <strong>Finanzas → Pagos Bancarios y Por Pagar</strong> para descargar su Excel oficial (.xlsx) editable uno a uno y liquidar o registrar rebotes.
             </p>
           </div>
           <Link
             href="/finanzas?tab=conciliacion&subtab=por_pagar"
             className="px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold shrink-0 text-center transition"
           >
-            Ir a Finanzas (Por Pagar / Subir Excel) →
+            Ir a Finanzas (Pagos Bancarios y Por Pagar) →
           </Link>
         </div>
 

@@ -930,30 +930,52 @@ class ConciliacionService:
     async def listar_nominas_masivas_pendientes(
         cls, db: AsyncSession
     ) -> List[NominaMasivaPendienteOut]:
-        """Lista las nóminas masivas (Bono Invierno / Navidad) pendientes de pago en cartola de bancos."""
+        """Lista las nóminas masivas (Bono Invierno / Navidad) pendientes o en pago parcial."""
         nominas = (
             await db.scalars(
                 select(NominaMasiva)
                 .where(NominaMasiva.estado.in_(("PENDIENTE_PAGO", "PAGO_PARCIAL", "APROBADA_TESORERIA")))
+                .options(selectinload(NominaMasiva.detalles))
                 .order_by(NominaMasiva.id.desc())
             )
         ).all()
-        return [
-            NominaMasivaPendienteOut(
-                nomina_id=n.id,
-                codigo=n.codigo or f"NOM-{n.id:04d}",
-                tipo_bono=n.tipo_bono,
-                titulo=n.titulo,
-                periodo=n.periodo,
-                total_socios_beneficiados=int(n.total_socios_beneficiados or 0),
-                monto_unitario=int(n.monto_unitario or 0),
-                monto_total_liquidado=int(n.monto_total_liquidado or 0),
-                estado=n.estado,
-                decreto_marco=n.decreto_marco,
-                created_at=n.created_at.strftime("%d-%m-%Y %H:%M") if n.created_at else "",
+        salida: List[NominaMasivaPendienteOut] = []
+        for n in nominas:
+            habilitados = [
+                d for d in (n.detalles or []) if d.cumple_antiguedad and int(d.monto or 0) > 0
+            ]
+            if habilitados:
+                pagados = sum(1 for d in habilitados if (d.estado_pago or "").upper() == "PAGADO")
+                rebotados = sum(1 for d in habilitados if (d.estado_pago or "").upper() == "REBOTADO")
+                pendientes = sum(1 for d in habilitados if (d.estado_pago or "").upper() != "PAGADO")
+                monto_pend = sum(
+                    int(d.monto or 0) for d in habilitados if (d.estado_pago or "").upper() != "PAGADO"
+                )
+            else:
+                pagados = 0
+                rebotados = 0
+                pendientes = int(n.total_socios_beneficiados or 0)
+                monto_pend = int(n.monto_total_liquidado or 0)
+            salida.append(
+                NominaMasivaPendienteOut(
+                    nomina_id=n.id,
+                    codigo=n.codigo or f"NOM-{n.id:04d}",
+                    tipo_bono=n.tipo_bono,
+                    titulo=n.titulo,
+                    periodo=n.periodo,
+                    total_socios_beneficiados=int(n.total_socios_beneficiados or 0),
+                    monto_unitario=int(n.monto_unitario or 0),
+                    monto_total_liquidado=int(n.monto_total_liquidado or 0),
+                    socios_pagados=pagados,
+                    socios_pendientes=pendientes,
+                    socios_rebotados=rebotados,
+                    monto_pendiente_clp=monto_pend,
+                    estado=n.estado,
+                    decreto_marco=n.decreto_marco,
+                    created_at=n.created_at.strftime("%d-%m-%Y %H:%M") if n.created_at else "",
+                )
             )
-            for n in nominas
-        ]
+        return salida
 
     @classmethod
     async def conciliar_cartola_bancoestado(

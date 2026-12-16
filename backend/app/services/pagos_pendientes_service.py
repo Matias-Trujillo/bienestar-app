@@ -570,16 +570,24 @@ class PagosPendientesService:
 
         if estado_rec == "PAGADO":
             if det.estado_pago != "PAGADO":
+                socio_det = await db.get(User, det.socio_id) if det.socio_id else None
+                banco_final = (
+                    (getattr(socio_det, "banco_nombre", None) if socio_det else None)
+                    or det.banco
+                    or "Banco"
+                )[:80]
+                comp_final = (comprobante or det.numero_cheque or f"TRF-MAS-{det.id:04d}")[:60]
                 det.estado_pago = "PAGADO"
                 det.observacion_pago = obs or "Transferencia bancaria confirmada"
-                if comprobante:
-                    det.numero_cheque = comprobante[:60]
+                det.banco = banco_final[:100]
+                det.numero_cheque = comp_final
                 if sb:
                     sb.estado = "LIQUIDADO"
                     sb.fecha_liquidacion = ahora
                     sb.liquidado_por_id = usuario.id
-                    if comprobante:
-                        sb.numero_cheque = comprobante[:60]
+                    sb.metodo_pago = sb.metodo_pago or "Transferencia"
+                    sb.banco_emisor = sb.banco_emisor or banco_final
+                    sb.numero_cheque = comp_final
                 pag_d, m_d, om_d = 1, monto, 0
             else:
                 pag_d, m_d, om_d = 0, 0, 1
@@ -590,7 +598,7 @@ class PagosPendientesService:
                     monto_clp=monto,
                     estado_recibido=estado_rec,
                     resultado="PAGADO",
-                    observacion=obs or comprobante or "Pago masivo confirmado",
+                    observacion=obs or det.numero_cheque or "Pago masivo confirmado",
                 ),
                 pagados_delta=pag_d,
                 monto_pagado_delta=m_d,
