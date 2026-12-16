@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Scale } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE_URL, fetchFromApi, subirArchivoApi } from '@/lib/api';
@@ -41,6 +41,16 @@ export default function BeneficiosPage() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (errorMsg && errorBannerRef.current) {
+      const raf = requestAnimationFrame(() => {
+        errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [errorMsg]);
 
   // Modales
   const [modalPostularBono, setModalPostularBono] = useState<BonoCatalogoItem | null>(null);
@@ -465,12 +475,15 @@ export default function BeneficiosPage() {
       )}
 
       {errorMsg && (
-        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex items-center justify-between shadow-sm animate-fade-in">
+        <div
+          ref={errorBannerRef}
+          className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex items-center justify-between shadow-sm animate-fade-in"
+        >
           <div className="flex items-center gap-3">
             <AlertTriangleIcon className="w-5 h-5 text-rose-600 flex-shrink-0" />
             <p className="text-sm font-semibold">{errorMsg}</p>
           </div>
-          <button onClick={() => setErrorMsg(null)} className="text-rose-700 hover:text-rose-900 font-bold p-1">
+          <button onClick={() => setErrorMsg(null)} className="text-rose-700 hover:text-rose-900 font-bold p-1 cursor-pointer">
             ✕
           </button>
         </div>

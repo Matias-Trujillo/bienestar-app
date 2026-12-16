@@ -932,7 +932,9 @@ class BeneficiosService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
                     f"Ya existe una nómina masiva emitida para {req.tipo_bono.capitalize()} en '{periodo_limpio}' "
-                    f"({existente.codigo or f'NOM-{existente.id:04d}'}, estado: {existente.estado})."
+                    f"({existente.codigo or f'NOM-{existente.id:04d}'}, estado: {existente.estado}). "
+                    f"Si deseas generar un nuevo bono para este período, primero debes deshacer la nómina anterior "
+                    f"con el botón 'Deshacer' en el listado inferior y luego volver a generarla."
                 ),
             )
 

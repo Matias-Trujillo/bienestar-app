@@ -46,6 +46,8 @@ export default function AdminPage() {
   const [usuarioSeleccionado, setUsuarioSeleccionado] = useState<User | null>(null);
   const [modoModalUsuario, setModoModalUsuario] = useState<'general' | 'reset_password'>('general');
   const [bonoSeleccionado, setBonoSeleccionado] = useState<BonoAdminItem | null>(null);
+  const [bonoPorEliminar, setBonoPorEliminar] = useState<BonoAdminItem | null>(null);
+  const [eliminandoBono, setEliminandoBono] = useState(false);
   const [modalBonoOpen, setModalBonoOpen] = useState(false);
   const [modalCargaMasivaOpen, setModalCargaMasivaOpen] = useState(false);
   const puedeCargaMasiva = esCuentaAutorizadaCargaMasiva(user?.email, user?.rut);
@@ -327,25 +329,29 @@ export default function AdminPage() {
     }
   };
 
-  const handleEliminarBono = async (b: BonoAdminItem) => {
-    const confirmar = window.confirm(
-      `¿Está seguro de que desea eliminar el beneficio "${b.nombre}" (código: ${b.codigo})?\n\n` +
-      `Si este beneficio no tiene solicitudes de socios asociadas, será borrado del catálogo. ` +
-      `Si ya cuenta con solicitudes históricas, el sistema le sugerirá desactivarlo para mantener la integridad contable.`
-    );
-    if (!confirmar) return;
+  const handleEliminarBono = (b: BonoAdminItem) => {
+    setBonoPorEliminar(b);
+  };
 
+  const handleConfirmarEliminarBono = async () => {
+    if (!bonoPorEliminar) return;
+    const b = bonoPorEliminar;
+    setEliminandoBono(true);
     try {
       await fetchFromApi(`/admin/bonos/${b.id}`, {
         method: 'DELETE',
         headers: authHeaders,
       });
+      setBonoPorEliminar(null);
       setMensajeExito(`Beneficio "${b.nombre}" eliminado exitosamente del catálogo.`);
       setTimeout(() => setMensajeExito(null), 5000);
       await cargarBonos();
       await cargarAuditLogs();
     } catch (err: unknown) {
+      setBonoPorEliminar(null);
       alert(getErrorMessage(err) || 'Error al eliminar beneficio');
+    } finally {
+      setEliminandoBono(false);
     }
   };
 
@@ -764,6 +770,71 @@ export default function AdminPage() {
         }}
         onSubmit={handleCrearEditarBono}
       />
+
+      {/* Modal de Confirmación Explicativo al Eliminar Beneficio del Catálogo */}
+      {bonoPorEliminar && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-rose-200 w-full max-w-md overflow-hidden animate-fade-in">
+            <div className="px-6 py-4 bg-gradient-to-r from-rose-600 to-rose-700 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold">Eliminar Beneficio del Catálogo</h3>
+                <p className="text-[11px] text-rose-100 mt-0.5">
+                  {bonoPorEliminar.codigo} • {bonoPorEliminar.porcentaje}% Grado 15
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={eliminandoBono}
+                onClick={() => setBonoPorEliminar(null)}
+                className="text-white/80 hover:text-white text-lg font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-xs text-slate-700">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 font-semibold">
+                {bonoPorEliminar.nombre}
+              </div>
+              <p className="font-semibold text-slate-800">
+                ¿Estás seguro de eliminar este beneficio? Al confirmar:
+              </p>
+              <ul className="list-disc pl-5 space-y-1.5 text-slate-600 leading-relaxed">
+                <li>
+                  Si no tiene solicitudes históricas de socios, será <strong>eliminado definitivamente</strong> del catálogo.
+                </li>
+                <li>
+                  Si ya posee solicitudes asociadas, el sistema protegerá la trazabilidad contable impidiendo borrarlo (en ese caso debes desactivarlo con &ldquo;Ocultar&rdquo;).
+                </li>
+                <li>
+                  La operación quedará registrada en la bitácora de auditoría.
+                </li>
+              </ul>
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={eliminandoBono}
+                  onClick={() => setBonoPorEliminar(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={eliminandoBono}
+                  onClick={handleConfirmarEliminarBono}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {eliminandoBono ? 'Eliminando...' : 'Sí, Eliminar Beneficio'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Carga Masiva de Socios y Cargas Familiares (Exclusivo 7 cuentas Muni Peralillo) */}
       <ModalCargaMasivaSocios

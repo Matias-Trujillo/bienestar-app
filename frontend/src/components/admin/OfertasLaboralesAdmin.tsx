@@ -112,6 +112,8 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
   const [mostrarForm, setMostrarForm] = useState(false);
   const [filtroOfertaId, setFiltroOfertaId] = useState<string>('todas');
   const [expandidoFolio, setExpandidoFolio] = useState<string | null>(null);
+  const [ofertaPorEliminar, setOfertaPorEliminar] = useState<OfertaLaboralItem | null>(null);
+  const [eliminandoOferta, setEliminandoOferta] = useState(false);
   const [descargaEstado, setDescargaEstado] = useState<{
     folio: string;
     accion: 'descargar' | 'ver';
@@ -230,18 +232,27 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
     }
   };
 
-  const handleEliminar = async (of: OfertaLaboralItem) => {
-    if (!token) return;
-    if (!window.confirm(`¿Eliminar definitivamente la oferta ${of.codigo} — ${of.titulo}?`)) return;
+  const handleEliminar = (of: OfertaLaboralItem) => {
+    setOfertaPorEliminar(of);
+  };
+
+  const handleConfirmarEliminarOferta = async () => {
+    if (!token || !ofertaPorEliminar) return;
+    const of = ofertaPorEliminar;
+    setEliminandoOferta(true);
     try {
       await fetchFromApi(`/talento/ofertas/${of.id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      setOfertaPorEliminar(null);
       onSuccessMsg(`Oferta ${of.codigo} eliminada.`);
       await cargarDatos();
     } catch (err: unknown) {
+      setOfertaPorEliminar(null);
       alert(getErrorMessage(err));
+    } finally {
+      setEliminandoOferta(false);
     }
   };
 
@@ -962,6 +973,71 @@ export const OfertasLaboralesAdmin: React.FC<OfertasLaboralesAdminProps> = ({
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Modal de Confirmación Explicativo al Eliminar Oferta Laboral */}
+      {ofertaPorEliminar && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-rose-200 w-full max-w-md overflow-hidden animate-fade-in">
+            <div className="px-6 py-4 bg-gradient-to-r from-rose-600 to-rose-700 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold">Eliminar Oferta Laboral</h3>
+                <p className="text-[11px] text-rose-100 mt-0.5">{ofertaPorEliminar.codigo}</p>
+              </div>
+              <button
+                type="button"
+                disabled={eliminandoOferta}
+                onClick={() => setOfertaPorEliminar(null)}
+                className="text-white/80 hover:text-white text-lg font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-xs text-slate-700">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 space-y-1">
+                <div className="font-bold">{ofertaPorEliminar.titulo}</div>
+                <div className="text-[11px]">
+                  Unidad: {ofertaPorEliminar.unidad} • Estado:{' '}
+                  <strong>{ofertaPorEliminar.activa ? 'Activa' : 'Cerrada'}</strong>
+                </div>
+              </div>
+              <p className="font-semibold text-slate-800">
+                ¿Estás seguro de eliminar definitivamente esta oferta laboral? Al confirmar:
+              </p>
+              <ul className="list-disc pl-5 space-y-1.5 text-slate-600 leading-relaxed">
+                <li>
+                  Desaparecerá de inmediato de la cartelera pública de postulaciones laborales.
+                </li>
+                <li>
+                  Si solo deseas dejar de recibir nuevas postulaciones manteniendo el registro, usa{' '}
+                  <strong>Cerrar</strong> en lugar de eliminar.
+                </li>
+              </ul>
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={eliminandoOferta}
+                  onClick={() => setOfertaPorEliminar(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={eliminandoOferta}
+                  onClick={handleConfirmarEliminarOferta}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {eliminandoOferta ? 'Eliminando...' : 'Sí, Eliminar Oferta'}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

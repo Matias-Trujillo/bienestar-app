@@ -34,7 +34,7 @@ interface LiquidacionMasivaPanelProps {
   isEjecutando: boolean;
   onSimularNomina: (tipo: 'invierno' | 'navidad') => void;
   onEjecutarNomina: () => void;
-  onAnularNominaPruebas?: (nominaId: number) => void;
+  onAnularNominaPruebas?: (nominaId: number) => Promise<void> | void;
 }
 
 export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
@@ -61,10 +61,31 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
   onAnularNominaPruebas,
 }) => {
   const [confirmarDeficit, setConfirmarDeficit] = React.useState(false);
+  const [nominaPorDeshacer, setNominaPorDeshacer] = React.useState<NominaMasivaResumen | null>(null);
+  const [anulandoNomina, setAnulandoNomina] = React.useState(false);
+
+  const anioActualStr = String(new Date().getFullYear());
+  const nominaInviernoAnio = nominasEmitidas.find(
+    (n) => n.tipo_bono === 'invierno' && String(n.periodo || '').includes(anioActualStr)
+  );
+  const nominaNavidadAnio = nominasEmitidas.find(
+    (n) => n.tipo_bono === 'navidad' && String(n.periodo || '').includes(anioActualStr)
+  );
 
   React.useEffect(() => {
     setConfirmarDeficit(false);
   }, [simulacionResult]);
+
+  const handleConfirmarDeshacer = async () => {
+    if (!nominaPorDeshacer || !onAnularNominaPruebas) return;
+    setAnulandoNomina(true);
+    try {
+      await onAnularNominaPruebas(nominaPorDeshacer.id);
+      setNominaPorDeshacer(null);
+    } finally {
+      setAnulandoNomina(false);
+    }
+  };
 
   const hayDeficitProyectado =
     simulacionResult !== null && simulacionResult.fondos_suficientes === false;
@@ -115,6 +136,13 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                 <span className="text-xs font-black text-blue-700">{porcentajeInvierno}% G15</span>
               </div>
               <h3 className="font-bold text-slate-800 text-sm mt-3">Última semana de julio (5% - 20%)</h3>
+              {nominaInviernoAnio && (
+                <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                  <span>
+                    ✓ Ya emitida este año: <strong>{nominaInviernoAnio.codigo || `NOM-${nominaInviernoAnio.id}`}</strong> ({nominaInviernoAnio.estado})
+                  </span>
+                </div>
+              )}
               <p className="text-xs text-slate-500 mt-1">
                 Calcula el <strong>{porcentajeInvierno}%</strong> del Sueldo Base Grado 15 ({formatCurrency(sueldoBaseG15)}) hacia todos los socios habilitados (≥ 6 meses) y prepara el resumen + Excel para pago masivo.
               </p>
@@ -175,6 +203,13 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                 <span className="text-xs font-black text-indigo-700">{porcentajeNavidad}% G15</span>
               </div>
               <h3 className="font-bold text-slate-800 text-sm mt-3">Definido por Directorio (5% - 20%)</h3>
+              {nominaNavidadAnio && (
+                <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                  <span>
+                    ✓ Ya emitida este año: <strong>{nominaNavidadAnio.codigo || `NOM-${nominaNavidadAnio.id}`}</strong> ({nominaNavidadAnio.estado})
+                  </span>
+                </div>
+              )}
               <p className="text-xs text-slate-500 mt-1">
                 Ajusta el porcentaje según excedentes presupuestarios, evalúa socios con ≥ 6 meses y genera el resumen + Excel para pago en cuentas.
               </p>
@@ -376,7 +411,7 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
               <div className="p-3 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs font-bold text-slate-700">
                 <span>Nómina Desglosada para Pago Masivo en Cuentas de Socios</span>
                 <span className="text-slate-500 font-normal">
-                  Estado inicial al emitir: Pendiente de Pago (pasa a Pagado al subir Cartola en Finanzas)
+                  Estado inicial al emitir: Pendiente de Pago (pasa a Pagado al subir el Excel en Finanzas)
                 </span>
               </div>
               <div className="overflow-x-auto max-h-96">
@@ -578,9 +613,9 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                           {onAnularNominaPruebas && (
                             <button
                               type="button"
-                              onClick={() => onAnularNominaPruebas(n.id)}
+                              onClick={() => setNominaPorDeshacer(n)}
                               className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer"
-                              title="Modo Pruebas: revertir esta nómina masiva"
+                              title="Deshacer esta nómina masiva (solicita confirmación previa)"
                             >
                               Deshacer
                             </button>
@@ -595,6 +630,81 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
           </div>
         )}
       </div>
+
+      {/* Modal de Confirmación Explicativo al Deshacer Nómina Masiva */}
+      {nominaPorDeshacer && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-amber-200 w-full max-w-md overflow-hidden animate-fade-in">
+            <div className="px-6 py-4 bg-gradient-to-r from-amber-600 to-rose-600 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold">Deshacer Nómina Masiva</h3>
+                <p className="text-[11px] text-amber-100 mt-0.5">
+                  {nominaPorDeshacer.codigo || `NOM-${String(nominaPorDeshacer.id).padStart(4, '0')}`} •{' '}
+                  {nominaPorDeshacer.periodo}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={anulandoNomina}
+                onClick={() => setNominaPorDeshacer(null)}
+                className="text-white/80 hover:text-white text-lg font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-xs text-slate-700">
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1">
+                <div className="font-bold text-slate-900">{nominaPorDeshacer.titulo}</div>
+                <div className="text-[11px] tabular-nums">
+                  Beneficiados: <strong>{nominaPorDeshacer.total_socios_beneficiados} socios</strong> • Total:{' '}
+                  <strong>{formatCurrency(nominaPorDeshacer.monto_total_liquidado)}</strong> • Estado:{' '}
+                  <strong>{nominaPorDeshacer.estado}</strong>
+                </div>
+              </div>
+              <p className="font-semibold text-slate-800">
+                ¿Estás seguro de deshacer completamente esta nómina? Al confirmar:
+              </p>
+              <ul className="list-disc pl-5 space-y-1.5 text-slate-600 leading-relaxed">
+                <li>
+                  Se eliminarán las <strong>{nominaPorDeshacer.total_socios_beneficiados}</strong> asignaciones
+                  generadas a los socios en este lote masivo (incluidos los pagos registrados dentro de esta nómina).
+                </li>
+                <li>
+                  Se retirará este lote de <strong>Finanzas → Pagos Bancarios y Por Pagar</strong>.
+                </li>
+                <li>
+                  El período <strong>{nominaPorDeshacer.periodo}</strong> quedará libre para volver a emitir el bono desde cero.
+                </li>
+                <li>
+                  Quedará respaldo inmutable en auditoría (<code>ANULAR_NOMINA_MASIVA_PRUEBAS</code>).
+                </li>
+              </ul>
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={anulandoNomina}
+                  onClick={() => setNominaPorDeshacer(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={anulandoNomina}
+                  onClick={handleConfirmarDeshacer}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {anulandoNomina ? 'Deshaciendo...' : 'Sí, Deshacer Nómina'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
