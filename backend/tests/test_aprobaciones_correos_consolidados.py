@@ -66,15 +66,15 @@ async def test_correos_al_solicitar_carga_y_postular_resolver_beneficio(
     ]
     assert len(correos_ben_res) >= 1
 
-    # 4. Liquidar (pagar) beneficio -> correo con aviso de retiro y 60 días + reversión Admin
+    # 4. Liquidar (pagar) beneficio por transferencia -> correo sin cheques ni 60 días + reversión Admin
     await BeneficiosService.validar_o_liquidar(
         db_session,
         usuario_admin,
         sol_ben.id,
         ValidarSolicitudRequest(
             accion="LIQUIDAR",
-            metodo_pago="Cheque",
-            numero_cheque="0099112",
+            metodo_pago="Transferencia",
+            numero_cheque="TRF-0099112",
             banco="BancoEstado",
         ),
     )
@@ -86,10 +86,11 @@ async def test_correos_al_solicitar_carga_y_postular_resolver_beneficio(
         and c.get("estadoSolicitud") == "PAGADA / FINALIZADA"
     ]
     assert len(correos_ben_pag) >= 1
-    assert "60 días" in correos_ben_pag[0]["cuerpoTexto"]
+    assert "transferencia bancaria" in correos_ben_pag[0]["cuerpoTexto"].lower()
+    assert "cheque" not in correos_ben_pag[0]["cuerpoTexto"].lower()
 
     revertido = await BeneficiosService.revertir_pago(
-        db_session, usuario_admin, sol_ben.id, "Cheque caducado tras 60 días sin retiro"
+        db_session, usuario_admin, sol_ben.id, "Rebote bancario por cuenta vista cerrada"
     )
     assert revertido.estado == "APROBADO"
     assert revertido.numero_cheque is None

@@ -52,7 +52,7 @@ export const FiltrosAprobaciones: React.FC<FiltrosAprobacionesProps> = ({
               : 'text-slate-600 hover:text-slate-900'
               }`}
           >
-            Cheque / Pagados
+            Pagados (Transf.)
           </button>
           <button
             onClick={() => setFiltroEstado('rechazado')}

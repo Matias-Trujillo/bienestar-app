@@ -192,7 +192,7 @@ export function BandejaUnificadaAprobaciones({
   // Modal moderno de Pago para Beneficios Sociales (mismo flujo simple que Reembolsos)
   const [beneficioAPagar, setBeneficioAPagar] = useState<SolicitudBeneficioItem | null>(null);
   const [beneficioDetalle, setBeneficioDetalle] = useState<SolicitudBeneficioItem | null>(null);
-  const [metodoPagoBen, setMetodoPagoBen] = useState<'Cheque' | 'Transferencia'>('Cheque');
+  const [metodoPagoBen, setMetodoPagoBen] = useState<'Transferencia'>('Transferencia');
   const [numeroDocBen, setNumeroDocBen] = useState('');
   const [bancoBen, setBancoBen] = useState('BancoEstado');
   const [fechaPagoBen, setFechaPagoBen] = useState(new Date().toISOString().slice(0, 10));
@@ -394,7 +394,7 @@ export function BandejaUnificadaAprobaciones({
   const handleConfirmarPagoBeneficio = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!beneficioAPagar || !token || numeroDocBen.trim().length < 2) {
-      onNotificarError('Ingresa el número de cheque o comprobante de transferencia.');
+      onNotificarError('Ingresa el número de comprobante de transferencia.');
       return;
     }
     setProcesando(true);
@@ -416,7 +416,7 @@ export function BandejaUnificadaAprobaciones({
       setBeneficioAPagar(null);
       setNumeroDocBen('');
       onNotificarOk(
-        `Beneficio BEN-${String(beneficioAPagar.id).padStart(4, '0')} marcado como PAGADO (${metodoPagoBen} N° ${numeroDocBen.trim()}). Se envió correo al socio con aviso de retiro.`
+        `Beneficio BEN-${String(beneficioAPagar.id).padStart(4, '0')} marcado como PAGADO (${metodoPagoBen} N° ${numeroDocBen.trim()}). Se envió correo al socio confirmando la transferencia.`
       );
       await onRefreshTodo();
     } catch (err: unknown) {
@@ -537,8 +537,8 @@ export function BandejaUnificadaAprobaciones({
                   <div className="text-xs font-bold text-slate-900">Listos para Pagar</div>
                   <div className="text-[11px] text-slate-500">
                     {conteosPorPaso.montoListosPagar > 0
-                      ? `Por girar: ${formatClp(conteosPorPaso.montoListosPagar)}`
-                      : 'Registrar cheque o transferencia'}
+                      ? `Por transferir: ${formatClp(conteosPorPaso.montoListosPagar)}`
+                      : 'Registrar transferencia bancaria'}
                   </div>
                 </div>
               </div>
@@ -743,7 +743,7 @@ export function BandejaUnificadaAprobaciones({
                               type="button"
                               onClick={() => {
                                 setBeneficioAPagar(f.rawBeneficio!);
-                                setMetodoPagoBen('Cheque');
+                                setMetodoPagoBen('Transferencia');
                                 setNumeroDocBen('');
                                 setBancoBen('BancoEstado');
                                 setFechaPagoBen(new Date().toISOString().slice(0, 10));
@@ -770,7 +770,7 @@ export function BandejaUnificadaAprobaciones({
                                   beneficiarioParentesco: 'Titular',
                                   prestacionLabel: `Beneficio Social • ${b.titulo_bono}`,
                                   montoReembolso: b.monto_calculado || 0,
-                                  metodoPago: b.metodo_pago || 'Cheque',
+                                  metodoPago: b.metodo_pago || 'Transferencia',
                                   numeroDocumento: b.numero_cheque || '',
                                   bancoEmisor: b.banco_emisor || 'BancoEstado',
                                   fechaPago: (b.fecha_liquidacion || '').slice(0, 10),
@@ -825,7 +825,7 @@ export function BandejaUnificadaAprobaciones({
                                 setMotivoReversion('');
                               }}
                               className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer inline-flex items-center gap-1"
-                              title="Solo Admin/Presidente: devolver a Listo para Pagar (ej. cheque caducado o corrección)"
+                              title="Solo Admin/Presidente: devolver a Listo para Pagar (ej. rebote o corrección)"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
                               <span>Revertir Pago</span>
@@ -986,30 +986,18 @@ export function BandejaUnificadaAprobaciones({
             <form onSubmit={handleConfirmarPagoBeneficio} className="p-6 space-y-4 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Medio de Pago</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['Cheque', 'Transferencia'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setMetodoPagoBen(m)}
-                      className={`py-2 rounded-xl border font-semibold cursor-pointer ${metodoPagoBen === m
-                        ? 'bg-sky-50 border-[#006799] text-[#006799]'
-                        : 'bg-slate-50 border-slate-200 text-slate-600'
-                        }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
+                <div className="px-3 py-2 rounded-xl border bg-sky-50 border-[#006799] text-[#006799] font-semibold">
+                  Transferencia Bancaria
                 </div>
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  N° de {metodoPagoBen === 'Cheque' ? 'Cheque' : 'Comprobante de Transferencia'}
+                  N° de Comprobante de Transferencia
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder={metodoPagoBen === 'Cheque' ? 'Ej: 0045123' : 'Ej: TRF-202611-889'}
+                  placeholder="Ej: TRF-202611-889"
                   value={numeroDocBen}
                   onChange={(e) => setNumeroDocBen(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006799]"
@@ -1047,7 +1035,7 @@ export function BandejaUnificadaAprobaciones({
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-[#166534]">
-                Al confirmar, quedará en estado <strong>Pagado</strong> y se enviará correo automático al socio avisando el retiro del documento (plazo legal cheque: 60 días).
+                Al confirmar, quedará en estado <strong>Pagado</strong> y se enviará correo automático al socio confirmando la transferencia bancaria.
               </div>
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
                 <button
@@ -1070,7 +1058,7 @@ export function BandejaUnificadaAprobaciones({
         </div>
       )}
 
-      {/* Modal Exclusivo de Admin para Revertir Pago (Cheque Caducado / Corrección) */}
+      {/* Modal Exclusivo de Admin para Revertir Pago (Rebote / Corrección) */}
       {filaARevertir && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
@@ -1095,7 +1083,7 @@ export function BandejaUnificadaAprobaciones({
             </div>
             <form onSubmit={handleConfirmarReversion} className="p-6 space-y-4 text-xs">
               <p className="text-slate-600 leading-relaxed">
-                Esta acción anulará el pago actual y devolverá la solicitud a <strong>“2. Listos para Pagar”</strong> para que Tesorería pueda emitir un nuevo cheque o transferencia.
+                Esta acción anulará el pago actual y devolverá la solicitud a <strong>“2. Listos para Pagar”</strong> para que Tesorería pueda registrar una nueva transferencia.
               </p>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
@@ -1104,7 +1092,7 @@ export function BandejaUnificadaAprobaciones({
                 <textarea
                   rows={3}
                   required
-                  placeholder="Ej: Cheque caducado tras 60 días sin retiro por el socio; se reemitirá transferencia."
+                  placeholder="Ej: Transferencia rebotada por cuenta cerrada; se corregirá comprobante."
                   value={motivoReversion}
                   onChange={(e) => setMotivoReversion(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
@@ -1196,7 +1184,7 @@ export function BandejaUnificadaAprobaciones({
                   <div className="flex justify-between text-slate-700">
                     <span>Medio / Documento:</span>
                     <span className="font-semibold">
-                      {beneficioDetalle.metodo_pago || 'Cheque'} N° {beneficioDetalle.numero_cheque || '—'}
+                      {beneficioDetalle.metodo_pago || 'Transferencia'} N° {beneficioDetalle.numero_cheque || '—'}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-700">

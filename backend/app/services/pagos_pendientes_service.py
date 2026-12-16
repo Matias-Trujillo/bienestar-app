@@ -734,9 +734,9 @@ class PagosPendientesService:
                 pago.fecha_pago = hoy_str
                 pago.hora_proceso = hora_str
                 pago.pagado_por_id = usuario.id
-                # Coherencia BD: una transferencia liquidada por Excel no queda pendiente como cheque en tránsito
+                # Transferencia bancaria liquidada por Excel: marca recepción conforme automática
                 pago.recepcion_conforme = True
-                pago.fecha_recepcion_conforme = ahora
+                pago.recepcion_conforme_at = ahora
                 pag_d, m_d, om_d = 1, monto, 0
             else:
                 pag_d, m_d, om_d = 0, 0, 1

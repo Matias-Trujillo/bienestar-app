@@ -538,7 +538,7 @@ async def patch_resolver_solicitud(
 @router.patch(
     "/admin/solicitud/{solicitud_id}/pagar",
     response_model=ReembolsoOut,
-    summary="Registrar pago efectivo (cheque/transferencia) de un reembolso aprobado (HU-04)",
+    summary="Registrar pago efectivo por transferencia de un reembolso aprobado (HU-04)",
 )
 async def patch_pagar_solicitud(
     solicitud_id: int,
@@ -572,7 +572,7 @@ async def patch_pagar_solicitud(
 @router.patch(
     "/admin/solicitud/{solicitud_id}/revertir-pago",
     response_model=ReembolsoOut,
-    summary="Revertir pago de reembolso (solo Admin/Presidente/Superusuario — ej. cheque caducado)",
+    summary="Revertir pago de reembolso (solo Admin/Presidente/Superusuario — ej. rebote o error)",
 )
 async def patch_revertir_pago_solicitud(
     solicitud_id: int,

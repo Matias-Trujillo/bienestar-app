@@ -16,11 +16,10 @@ import { obtenerAnioSolicitud } from './ResumenSaludCards';
         label: 'Pagado • Recepción Conforme',
       };
     }
-    const esTransf = (opts?.metodoPago || '').toLowerCase().includes('transferencia');
     return {
       bg: 'bg-violet-50 text-violet-800 border-violet-200',
       dot: 'bg-violet-600',
-      label: esTransf ? 'Transferencia Emitida' : 'Cheque Generado (Por Retirar)',
+      label: 'Transferencia Emitida',
     };
   }
   const map: Record<EstadoReembolso, { bg: string; dot: string; label: string }> = {
@@ -28,7 +27,7 @@ import { obtenerAnioSolicitud } from './ResumenSaludCards';
     en_revision: { bg: 'bg-amber-50 text-[#b45309] border-amber-200', dot: 'bg-amber-500', label: 'Pendiente de Revisión' },
     aprobado: { bg: 'bg-sky-50 text-[#006799] border-sky-200', dot: 'bg-[#006799]', label: 'Aprobado • Pendiente de Pago' },
     rechazado: { bg: 'bg-rose-50 text-rose-700 border-rose-200', dot: 'bg-rose-600', label: 'Rechazado' },
-    pagado: { bg: 'bg-violet-50 text-violet-800 border-violet-200', dot: 'bg-violet-600', label: 'Cheque Generado (Por Retirar)' },
+    pagado: { bg: 'bg-violet-50 text-violet-800 border-violet-200', dot: 'bg-violet-600', label: 'Transferencia Emitida' },
   };
   return map[estado] || map.borrador;
 }
@@ -60,7 +59,7 @@ const ESTADO_FILTERS = [
   { key: 'todos', label: 'Todos' },
   { key: 'en_revision', label: 'En Revisión' },
   { key: 'aprobado', label: 'Pendiente Pago' },
-  { key: 'pagado', label: 'Cheque / Pagados' },
+  { key: 'pagado', label: 'Pagados (Transf.)' },
   { key: 'rechazado', label: 'Rechazados' },
 ] as const;
 

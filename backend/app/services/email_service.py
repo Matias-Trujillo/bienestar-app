@@ -927,14 +927,13 @@ def generar_correo_resolucion_beneficio(
         color_badge = "#006799"
         if numero_cheque:
             detalle_resolucion = (
-                f"Su solicitud ya se encuentra finalizada y su documento/cheque N° {numero_cheque} por {monto_fmt} fue emitido. "
-                "Le solicitamos retirarlo en nuestras instalaciones del Comité de Bienestar presentando su cédula de identidad. "
-                "Recuerde que en Chile el plazo legal para cobrar un cheque en la misma plaza es de 60 días corridos desde su emisión."
+                f"Su solicitud ya se encuentra finalizada y pagada mediante transferencia bancaria "
+                f"(Comprobante N° {numero_cheque}) por {monto_fmt}. Verifique el abono en su cuenta."
             )
         else:
             detalle_resolucion = (
-                f"Su solicitud ya se encuentra finalizada y pagada por {monto_fmt}. "
-                "Puede acercarse a nuestras instalaciones del Comité de Bienestar para cualquier consulta o respaldo."
+                f"Su solicitud ya se encuentra finalizada y pagada por transferencia ({monto_fmt}). "
+                "Puede revisar el respaldo ingresando al Portal de Bienestar Municipal."
             )
     else:
         estado_label = "RECHAZADA"
@@ -1032,29 +1031,15 @@ def generar_correo_pago_finalizado(
     )
     fecha_emision = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M")
     monto_fmt = f"${int(monto_clp):,.0f} CLP".replace(",", ".")
-    es_cheque = "cheque" in (metodo_pago or "Cheque").lower()
-
-    if es_cheque:
-        instruccion_retiro = (
-            f"Su solicitud ya se encuentra finalizada y su cheque N° {numero_documento} ({banco_emisor}) "
-            f"por {monto_fmt} está listo. Le solicitamos retirarlo en nuestras instalaciones del Comité de Bienestar "
-            f"presentando su cédula de identidad. Recuerde que el plazo legal en Chile para cobrar un cheque "
-            f"es de 60 días corridos desde su fecha de emisión ({fecha_pago or fecha_emision[:10]})."
-        )
-        pasos = [
-            "Acérquese a las oficinas del Comité de Bienestar de la I. Municipalidad de Peralillo con su cédula de identidad.",
-            f"Retire el Cheque N° {numero_documento} y firme la colilla de recepción conforme.",
-            "Cobre o deposite el cheque dentro del plazo legal de 60 días corridos desde su emisión para evitar su caducidad.",
-        ]
-    else:
-        instruccion_retiro = (
-            f"Su solicitud ya se encuentra finalizada. El pago por {monto_fmt} fue procesado mediante "
-            f"{metodo_pago} (Comprobante N° {numero_documento} — {banco_emisor})."
-        )
-        pasos = [
-            "Verifique el abono en su cuenta bancaria con el número de comprobante indicado.",
-            "Puede descargar el comprobante oficial ingresando al Portal de Bienestar Municipal.",
-        ]
+    metodo_final = "Transferencia" if "cheque" in (metodo_pago or "").lower() or not metodo_pago else metodo_pago
+    instruccion_retiro = (
+        f"Su solicitud ya se encuentra finalizada. El pago por {monto_fmt} fue procesado mediante "
+        f"{metodo_final} (Comprobante N° {numero_documento} — {banco_emisor})."
+    )
+    pasos = [
+        "Verifique el abono en su cuenta bancaria con el número de comprobante indicado.",
+        "Puede descargar el comprobante oficial ingresando al Portal de Bienestar Municipal.",
+    ]
 
     asunto = f"[Bienestar Peralillo] Solicitud {folio} Finalizada y Pagada ({monto_fmt})"
     cuerpo_texto = (
@@ -1063,7 +1048,7 @@ def generar_correo_pago_finalizado(
         f"- Trámite: {tipo_tramite}\n"
         f"- Folio: {folio}\n"
         f"- Monto pagado: {monto_fmt}\n"
-        f"- Medio de pago: {metodo_pago} N° {numero_documento} ({banco_emisor})\n\n"
+        f"- Medio de pago: {metodo_final} N° {numero_documento} ({banco_emisor})\n\n"
         f"Atentamente,\nComité de Bienestar — I. Municipalidad de Peralillo"
     )
     cuerpo_html = _envolver_html_institucional(

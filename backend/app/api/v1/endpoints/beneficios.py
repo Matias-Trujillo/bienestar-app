@@ -346,7 +346,7 @@ async def validar_solicitud(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Validación de Administrador o Secretario (Aprobar / Rechazar) y liquidación con cheque o transferencia.
+    Validación de Administrador o Secretario (Aprobar / Rechazar) y liquidación por transferencia.
     """
     solicitud = await BeneficiosService.validar_o_liquidar(db, user, solicitud_id, payload)
     socio = await db.get(User, solicitud.socio_id)
@@ -356,7 +356,7 @@ async def validar_solicitud(
 @router.patch(
     "/solicitudes/{solicitud_id}/revertir-pago",
     response_model=SolicitudBeneficioOut,
-    summary="Revertir pago de beneficio (solo Admin/Presidente/Superusuario — ej. cheque caducado)",
+    summary="Revertir pago de beneficio (solo Admin/Presidente/Superusuario — ej. error o rebote)",
 )
 async def revertir_pago_beneficio(
     solicitud_id: int,

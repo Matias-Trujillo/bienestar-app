@@ -377,7 +377,7 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">N° Cheque Tesorería</label>
+                  <label className="font-semibold text-slate-700 block mb-1">N° Comprobante Transferencia</label>
                   <input
                     type="text"
                     required
@@ -463,7 +463,7 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    Liquidar (Cheque)
+                    Liquidar (Transferencia)
                   </button>
                   <button
                     type="button"
@@ -496,13 +496,13 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
               {formValidacion.accion === 'LIQUIDAR' && (
                 <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">N° Cheque Emitido</label>
+                    <label className="font-semibold text-slate-700 block mb-1">N° Comprobante de Transferencia</label>
                     <input
                       type="text"
                       required
                       value={formValidacion.numero_cheque}
                       onChange={(e) => setFormValidacion({ ...formValidacion, numero_cheque: e.target.value })}
-                      placeholder="Ej: CHQ-885103"
+                      placeholder="Ej: TRF-885103"
                       className="w-full px-3 py-2 border border-slate-300 rounded-xl"
                     />
                   </div>

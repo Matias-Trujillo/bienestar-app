@@ -351,7 +351,7 @@ async def patch_regularizar_aporte(
 @router.get(
     "/conciliacion/cheques-transito",
     response_model=List[ChequeEnTransitoOut],
-    summary="Listar cheques de reembolsos pendientes de cobro y alertas > 60 días (HU-07)",
+    summary="Consulta heredada sin cheques en tránsito activos (sistema 100% Transferencias)",
 )
 async def get_cheques_en_transito(
     _: User = Depends(
@@ -393,7 +393,7 @@ async def get_nominas_masivas_pendientes(
 @router.post(
     "/conciliacion/cartola-bancoestado",
     response_model=CartolaConciliacionResultOut,
-    summary="Cruzar cartola BancoEstado para marcar cheques cobrados en lote (HU-07)",
+    summary="Cruzar cartola BancoEstado para conciliar transferencias y lotes masivos en BancoEstado (HU-07)",
 )
 async def post_cartola_bancoestado(
     payload: CartolaBancoEstadoIn,

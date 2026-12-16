@@ -81,13 +81,13 @@ async def test_conciliacion_cod47_brecha_y_regularizacion(
 
 
 @pytest.mark.asyncio
-async def test_cartola_bancoestado_cruce_cheques_y_alerta_60_dias(
+async def test_cartola_bancoestado_cruce_transferencias_sin_cheques_en_transito(
     db_session: AsyncSession, socio_habilitado: User, usuario_admin: User
 ) -> None:
-    # Crear un reembolso con cheque emitido hace 65 días (alerta > 60 días)
-    fecha_antigua = (date.today() - timedelta(days=65)).isoformat()
+    # Crear un reembolso pagado por Transferencia pendiente de conciliación de cartola
+    fecha_antigua = (date.today() - timedelta(days=10)).isoformat()
     sol = SolicitudReembolso(
-        codigo="RMB-TEST-CHQ01",
+        codigo="RMB-TEST-TRF01",
         socio_id=socio_habilitado.id,
         tipo_prestacion=TipoPrestacion.CONSULTA,
         descripcion="Consulta médica test conciliación",
@@ -96,8 +96,8 @@ async def test_cartola_bancoestado_cruce_cheques_y_alerta_60_dias(
         monto_boleta=50000,
         monto_copago=40000,
         monto_reembolso=32000,
-        fecha_atencion=date.today() - timedelta(days=70),
-        fecha_boleta=date.today() - timedelta(days=70),
+        fecha_atencion=date.today() - timedelta(days=12),
+        fecha_boleta=date.today() - timedelta(days=12),
         declaracion_aceptada=True,
         estado=EstadoReembolso.PAGADO,
     )
@@ -106,7 +106,7 @@ async def test_cartola_bancoestado_cruce_cheques_y_alerta_60_dias(
 
     pago = PagoReembolso(
         solicitud_id=sol.id,
-        metodo_pago="Cheque",
+        metodo_pago="Transferencia",
         numero_cheque_o_transferencia="0045123",
         banco_emisor="BancoEstado",
         fecha_pago=fecha_antigua,
@@ -117,20 +117,17 @@ async def test_cartola_bancoestado_cruce_cheques_y_alerta_60_dias(
     db_session.add(pago)
     await db_session.commit()
 
-    # 1. Verificar que figura en cheques en tránsito con alerta_60_dias=True
+    # 1. Confirmar que ya no existen cheques en tránsito en el sistema (100% Transferencias)
     transito = await ConciliacionService.listar_cheques_en_transito(db_session)
-    encontrado = next((c for c in transito if c.codigo_reembolso == "RMB-TEST-CHQ01"), None)
-    assert encontrado is not None
-    assert encontrado.dias_en_transito >= 65
-    assert encontrado.alerta_60_dias is True
+    assert transito == []
 
-    # 2. Subir cartola BancoEstado con el cobro del cheque 45123 por $32.000
+    # 2. Subir cartola BancoEstado con la transferencia 45123 por $32.000
     cartola = CartolaBancoEstadoIn(
         archivo_nombre="Cartola_BancoEstado_Nov.csv",
         movimientos=[
             MovimientoCartolaIn(
                 fecha=date.today().isoformat(),
-                descripcion="PAGO CHEQUE CAMARA N° 45123",
+                descripcion="TRANSFERENCIA BANCOESTADO N° 45123",
                 numero_documento="45123",
                 monto_cargo=32000,
             ),
@@ -149,6 +146,6 @@ async def test_cartola_bancoestado_cruce_cheques_y_alerta_60_dias(
     assert res.monto_total_conciliado == 32000
     assert res.sin_coincidencia == 1
 
-    # 3. Confirmar que el cheque quedó cerrado (recepcion_conforme=True) y ya no está en tránsito
-    transito_despues = await ConciliacionService.listar_cheques_en_transito(db_session)
-    assert all(c.codigo_reembolso != "RMB-TEST-CHQ01" for c in transito_despues)
+    # 3. Confirmar recepción conforme en BD
+    await db_session.refresh(pago)
+    assert pago.recepcion_conforme is True

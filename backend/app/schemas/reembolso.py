@@ -78,8 +78,8 @@ class ResolverReembolsoRequest(BaseModel):
 
 
 class RegistrarPagoReembolsoRequest(BaseModel):
-    """Datos de liquidación de pago (cheque o transferencia) para pasar de aprobado a pagado (HU-04)."""
-    metodo_pago: str = Field("Cheque", min_length=3, max_length=40)
+    """Datos de liquidación de pago por transferencia para pasar de aprobado a pagado (HU-04)."""
+    metodo_pago: str = Field("Transferencia", min_length=3, max_length=40)
     numero_cheque_o_transferencia: str = Field(..., min_length=2, max_length=60)
     banco_emisor: str = Field("BancoEstado", min_length=2, max_length=60)
     fecha_pago: str = Field(..., min_length=8, max_length=10, description="YYYY-MM-DD")

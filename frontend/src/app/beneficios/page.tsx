@@ -74,8 +74,8 @@ export default function BeneficiosPage() {
     dias_habiles_feriado: 15,
     documento_nombre: 'Decreto_Alcaldicio_FeriadoLegal_2026.pdf',
     observaciones: 'Cumple con feriado legal continuo superior a 10 días hábiles. Asignación directa.',
-    metodo_pago: 'Cheque',
-    numero_cheque: 'CHQ-885102',
+    metodo_pago: 'Transferencia',
+    numero_cheque: 'TRF-885102',
     banco: 'BancoEstado',
   });
 
@@ -83,7 +83,7 @@ export default function BeneficiosPage() {
     accion: 'APROBAR' as 'APROBAR' | 'RECHAZAR' | 'LIQUIDAR',
     motivo_rechazo: '',
     observaciones: '',
-    metodo_pago: 'Cheque',
+    metodo_pago: 'Transferencia',
     numero_cheque: '',
     banco: 'BancoEstado',
   });
@@ -551,8 +551,8 @@ export default function BeneficiosPage() {
               accion: sol.estado === 'PENDIENTE' ? 'APROBAR' : 'LIQUIDAR',
               motivo_rechazo: '',
               observaciones: sol.observaciones_admin || '',
-              metodo_pago: 'Cheque',
-              numero_cheque: `CHQ-${880000 + sol.id}`,
+              metodo_pago: 'Transferencia',
+              numero_cheque: `TRF-${880000 + sol.id}`,
               banco: 'BancoEstado',
             });
           }}

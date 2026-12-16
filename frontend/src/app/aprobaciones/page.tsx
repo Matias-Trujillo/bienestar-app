@@ -51,7 +51,7 @@ export default function AprobacionesPage() {
   const [solicitudAprobar, setSolicitudAprobar] = useState<SolicitudReembolso | null>(null);
   const [solicitudRechazar, setSolicitudRechazar] = useState<SolicitudReembolso | null>(null);
   const [solicitudPagar, setSolicitudPagar] = useState<SolicitudReembolso | null>(null);
-  const [metodoPago, setMetodoPago] = useState<string>('Cheque');
+  const [metodoPago, setMetodoPago] = useState<string>('Transferencia Bancaria');
   const [numeroDocumentoPago, setNumeroDocumentoPago] = useState<string>('');
   const [bancoEmisorPago, setBancoEmisorPago] = useState<string>('BancoEstado');
   const [fechaPago, setFechaPago] = useState<string>(new Date().toISOString().split('T')[0]);
@@ -385,7 +385,7 @@ export default function AprobacionesPage() {
         }}
         onPagarReembolso={(sol) => {
           setSolicitudPagar(sol);
-          setMetodoPago('Cheque');
+          setMetodoPago('Transferencia Bancaria');
           setNumeroDocumentoPago('');
           setBancoEmisorPago('BancoEstado');
           setFechaPago(new Date().toISOString().split('T')[0]);
@@ -429,7 +429,7 @@ export default function AprobacionesPage() {
           }}
           onIniciarPagar={(sol) => {
             setSolicitudPagar(sol);
-            setMetodoPago('Cheque');
+            setMetodoPago('Transferencia Bancaria');
             setNumeroDocumentoPago('');
             setBancoEmisorPago('BancoEstado');
             setFechaPago(new Date().toISOString().split('T')[0]);
@@ -470,7 +470,6 @@ export default function AprobacionesPage() {
                     onChange={(e) => setMetodoPago(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                   >
-                    <option value="Cheque">Cheque</option>
                     <option value="Transferencia Bancaria">Transferencia Bancaria</option>
                   </select>
                 </div>
@@ -488,14 +487,14 @@ export default function AprobacionesPage() {
 
               <div className="text-xs">
                 <label className="block font-bold text-slate-700 mb-1">
-                  N° Cheque o Comprobante de Transferencia *
+                  N° Comprobante de Transferencia *
                 </label>
                 <input
                   type="text"
                   required
                   value={numeroDocumentoPago}
                   onChange={(e) => setNumeroDocumentoPago(e.target.value)}
-                  placeholder="Ej: CHQ-884512 o TRF-2026-0091"
+                  placeholder="Ej: TRF-2026-0091"
                   className="w-full px-3 py-2 font-mono bg-slate-50 border border-slate-200 rounded-xl"
                 />
               </div>

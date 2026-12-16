@@ -63,7 +63,7 @@ class AsignacionDirectaVacacionesCreate(BaseModel):
     documento_nombre: Optional[str] = "Decreto_Alcaldicio_FeriadoLegal.pdf"
     documento_url: Optional[str] = "/docs/decretos/feriado-legal-directo.pdf"
     observaciones: Optional[str] = None
-    metodo_pago: str = "Cheque"
+    metodo_pago: str = "Transferencia"
     numero_cheque: Optional[str] = None
     banco: Optional[str] = "BancoEstado"
 
@@ -72,7 +72,7 @@ class ValidarSolicitudRequest(BaseModel):
     accion: str = Field(..., description="'APROBAR', 'RECHAZAR' o 'LIQUIDAR'")
     motivo_rechazo: Optional[str] = None
     observaciones: Optional[str] = None
-    metodo_pago: Optional[str] = "Cheque"
+    metodo_pago: Optional[str] = "Transferencia"
     numero_cheque: Optional[str] = None
     banco: Optional[str] = "BancoEstado"
 

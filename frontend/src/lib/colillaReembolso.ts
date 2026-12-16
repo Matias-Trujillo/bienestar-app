@@ -74,8 +74,8 @@ export function imprimirColillaReembolso(data: ColillaReembolsoData): void {
         <tr><td class="k">Socio Titular</td><td class="v">${data.socioNombre} (RUN ${data.socioRut})</td></tr>
         <tr><td class="k">Beneficiario / Paciente</td><td class="v">${data.beneficiarioNombre} (${data.beneficiarioParentesco})</td></tr>
         <tr><td class="k">Prestación Médica</td><td class="v">${data.prestacionLabel}</td></tr>
-        <tr><td class="k">Método de Pago</td><td class="v">${data.metodoPago || 'Cheque'}</td></tr>
-        <tr><td class="k">N° Cheque / Transferencia</td><td class="v">${data.numeroDocumento || '—'}</td></tr>
+        <tr><td class="k">Método de Pago</td><td class="v">${data.metodoPago || 'Transferencia'}</td></tr>
+        <tr><td class="k">N° Comprobante de Transferencia</td><td class="v">${data.numeroDocumento || '—'}</td></tr>
         <tr><td class="k">Banco Emisor</td><td class="v">${data.bancoEmisor || 'BancoEstado'}</td></tr>
         <tr><td class="k">Fecha y Hora de Proceso</td><td class="v">${data.fechaPago || '—'} ${data.horaProceso ? `a las ${data.horaProceso} hrs` : ''}</td></tr>
       </table>

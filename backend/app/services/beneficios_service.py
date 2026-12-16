@@ -134,7 +134,7 @@ CATALOGO_DEFINICION = [
         "categoria": "Bono Periódico de Calendario",
         "requisitos": "Socio activo con permanencia mínima de 6 meses en el Comité de Bienestar.",
         "documentacion_requerida": "Proceso automatizado mediante Decreto Alcaldicio Marco y nómina de socios habilitados.",
-        "regla_asignacion": "Liquidación masiva durante la última semana de julio. Emisión de cheques para Tesorería.",
+        "regla_asignacion": "Liquidación masiva durante la última semana de julio mediante transferencia bancaria en Tesorería.",
         "periodo_devengo": "Última semana de julio",
         "permite_postulacion_socio": False,
         "icono": "snowflake",
@@ -146,7 +146,7 @@ CATALOGO_DEFINICION = [
         "categoria": "Bono Periódico de Calendario",
         "requisitos": "Socio activo con permanencia mínima de 6 meses. Porcentaje fijado por Directorio (10% a 15%).",
         "documentacion_requerida": "Acta de acuerdo de Directorio sobre excedentes presupuestarios y planilla de beneficiarios.",
-        "regla_asignacion": "Liquidación masiva en diciembre con asignación de cheques y registro en Hoja de Beneficios individual.",
+        "regla_asignacion": "Liquidación masiva en diciembre mediante transferencia bancaria y registro en Hoja de Beneficios individual.",
         "periodo_devengo": "Mes de diciembre",
         "permite_postulacion_socio": False,
         "icono": "gift",
@@ -640,7 +640,7 @@ class BeneficiosService:
         cls, db: AsyncSession, admin_user: User, solicitud_id: int, payload: ValidarSolicitudRequest
     ) -> SolicitudBeneficio:
         """
-        Permite a directiva/administrador validar, aprobar, rechazar o liquidar (emitiendo cheque)
+        Permite a directiva/administrador validar, aprobar, rechazar o liquidar (mediante transferencia)
         una postulación individual.
         """
         solicitud = await db.get(SolicitudBeneficio, solicitud_id)
@@ -678,7 +678,7 @@ class BeneficiosService:
             solicitud.estado = "LIQUIDADO"
             solicitud.liquidado_por_id = admin_user.id
             solicitud.fecha_liquidacion = ahora
-            solicitud.metodo_pago = payload.metodo_pago or "Cheque"
+            solicitud.metodo_pago = payload.metodo_pago or "Transferencia"
             solicitud.numero_cheque = payload.numero_cheque
             solicitud.banco_emisor = payload.banco or "BancoEstado"
             if payload.observaciones:
@@ -696,7 +696,7 @@ class BeneficiosService:
             detalles=(
                 f"Solicitud BEN-{solicitud.id:04d} ({solicitud.titulo_bono} por ${solicitud.monto_calculado:,.0f}) "
                 f"procesada con acción {accion}."
-                + (f" Cheque: {solicitud.numero_cheque}" if accion == "LIQUIDAR" and solicitud.numero_cheque else "")
+                + (f" Comprobante: {solicitud.numero_cheque}" if accion == "LIQUIDAR" and solicitud.numero_cheque else "")
             ),
         )
         await db.commit()
@@ -1180,7 +1180,7 @@ class BeneficiosService:
         }
         
         items_procesados: List[SimularNominaItem] = []
-        correlativo_cheque = 902001
+        correlativo_trf = 902001
         
         for row in reader:
             # Obtener datos de fila
@@ -1209,11 +1209,11 @@ class BeneficiosService:
                         monto=monto,
                         decreto_asociado=decreto,
                         decreto_digital_url=f"/docs/decretos/{rut_norm}_{decreto.replace('/', '_')}.pdf",
-                        numero_cheque_sugerido=f"CHQ-{correlativo_cheque}" if cumple else None,
+                        numero_cheque_sugerido=f"TRF-{correlativo_trf}" if cumple else None,
                     )
                 )
                 if cumple:
-                    correlativo_cheque += 1
+                    correlativo_trf += 1
             else:
                 # Socio informado en planilla pero no registrado en BD: se reporta con alerta
                 items_procesados.append(

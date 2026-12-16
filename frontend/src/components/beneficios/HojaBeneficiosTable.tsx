@@ -118,7 +118,7 @@ export const HojaBeneficiosTable: React.FC<HojaBeneficiosTableProps> = ({
 
                 {sol.numero_cheque && (
                   <div className="text-xs text-slate-600 bg-sky-50/50 p-2 rounded-lg border border-sky-100">
-                    <span className="font-semibold">{sol.metodo_pago || 'Cheque'}:</span> {sol.numero_cheque} ({sol.banco_emisor})
+                    <span className="font-semibold">{sol.metodo_pago || 'Transferencia'}:</span> {sol.numero_cheque} ({sol.banco_emisor})
                   </div>
                 )}
 
@@ -146,7 +146,7 @@ export const HojaBeneficiosTable: React.FC<HojaBeneficiosTableProps> = ({
                         tipo: sol.documento_tipo,
                         num: sol.documento_nombre || sol.decreto_numero || undefined,
                         url: sol.documento_url || undefined,
-                        detalle: `Monto: ${formatCurrency(sol.monto_calculado)} | Estado: ${sol.estado} | Cheque: ${sol.numero_cheque || 'Pendiente'} | Observaciones: ${sol.observaciones_admin || 'Conforme a bases.'}`,
+                        detalle: `Monto: ${formatCurrency(sol.monto_calculado)} | Estado: ${sol.estado} | Transferencia: ${sol.numero_cheque || 'Pendiente'} | Observaciones: ${sol.observaciones_admin || 'Conforme a bases.'}`,
                       })
                     }
                     className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition"
@@ -180,7 +180,7 @@ export const HojaBeneficiosTable: React.FC<HojaBeneficiosTableProps> = ({
                         tipo: sol.documento_tipo,
                         num: sol.documento_nombre || sol.decreto_numero || undefined,
                         url: sol.documento_url || undefined,
-                        detalle: `Monto: ${formatCurrency(sol.monto_calculado)} | Estado: ${sol.estado} | Cheque: ${sol.numero_cheque || 'Pendiente'} | Observaciones: ${sol.observaciones_admin || 'Conforme a bases.'}`,
+                        detalle: `Monto: ${formatCurrency(sol.monto_calculado)} | Estado: ${sol.estado} | Transferencia: ${sol.numero_cheque || 'Pendiente'} | Observaciones: ${sol.observaciones_admin || 'Conforme a bases.'}`,
                       })
                     }
                     className="hover:bg-sky-50/40 cursor-pointer transition-colors group"
@@ -195,7 +195,7 @@ export const HojaBeneficiosTable: React.FC<HojaBeneficiosTableProps> = ({
                             tipo: sol.documento_tipo,
                             num: sol.documento_nombre || sol.decreto_numero || undefined,
                             url: sol.documento_url || undefined,
-                            detalle: `Monto: ${formatCurrency(sol.monto_calculado)} | Estado: ${sol.estado} | Cheque: ${sol.numero_cheque || 'Pendiente'} | Observaciones: ${sol.observaciones_admin || 'Conforme a bases.'}`,
+                            detalle: `Monto: ${formatCurrency(sol.monto_calculado)} | Estado: ${sol.estado} | Transferencia: ${sol.numero_cheque || 'Pendiente'} | Observaciones: ${sol.observaciones_admin || 'Conforme a bases.'}`,
                           });
                         }}
                         className="inline-flex items-center gap-1.5 font-semibold text-[#006799] group-hover:text-[#0c2b45] group-hover:underline truncate"
@@ -216,7 +216,7 @@ export const HojaBeneficiosTable: React.FC<HojaBeneficiosTableProps> = ({
                     <td className="py-3 px-4 align-middle">
                       <div className="font-medium text-slate-800 truncate">
                         {sol.numero_cheque
-                          ? `${sol.metodo_pago || 'Cheque'}: ${sol.numero_cheque}`
+                          ? `${sol.metodo_pago || 'Transferencia'}: ${sol.numero_cheque}`
                           : sol.decreto_numero || sol.documento_nombre || 'Respaldo adjunto'}
                       </div>
                       <span className="text-slate-500 font-normal block truncate mt-0.5">

@@ -4,7 +4,7 @@ import re
 from typing import Dict, List, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -75,8 +75,8 @@ def _normalizar_numero_cheque(valor: str) -> str:
 
 
 def _extraer_cheque_de_texto(texto: str) -> str:
-    # Busca patrones como "CHQ 0045123", "CHEQUE N° 45123", "CH-45123" o secuencias de 4+ dígitos
-    m = re.search(r"(?:cheque|chq|ch|doc|nro|n°)\D{0,6}(\d{3,12})", texto or "", re.IGNORECASE)
+    # Busca patrones como "TRF 0045123", "TRANSFERENCIA N° 45123", "DOC 45123" o secuencias de 4+ dígitos
+    m = re.search(r"(?:transferencia|trf|cheque|chq|ch|doc|nro|n°)\D{0,6}(\d{3,12})", texto or "", re.IGNORECASE)
     if m:
         return _normalizar_numero_cheque(m.group(1))
     m2 = re.search(r"\b(\d{4,12})\b", texto or "")
@@ -923,47 +923,8 @@ class ConciliacionService:
     async def listar_cheques_en_transito(
         cls, db: AsyncSession
     ) -> List[ChequeEnTransitoOut]:
-        """Retorna cheques emitidos pendientes de cobro/recepción conforme, con alerta > 60 días."""
-        stmt = (
-            select(PagoReembolso, SolicitudReembolso, User)
-            .join(SolicitudReembolso, PagoReembolso.solicitud_id == SolicitudReembolso.id)
-            .join(User, SolicitudReembolso.socio_id == User.id)
-            .where(
-                PagoReembolso.recepcion_conforme == False,  # noqa: E712
-                or_(
-                    PagoReembolso.metodo_pago.ilike("%cheque%"),
-                    PagoReembolso.metodo_pago.is_(None),
-                    PagoReembolso.metodo_pago == "",
-                ),
-            )
-            .order_by(PagoReembolso.fecha_pago.asc())
-        )
-        rows = (await db.execute(stmt)).all()
-        hoy = date.today()
-        salida: List[ChequeEnTransitoOut] = []
-        for pago, sol, socio in rows:
-            dias = 0
-            if pago.fecha_pago:
-                try:
-                    f_emision = date.fromisoformat(pago.fecha_pago[:10])
-                    dias = max(0, (hoy - f_emision).days)
-                except ValueError:
-                    dias = 0
-            salida.append(
-                ChequeEnTransitoOut(
-                    solicitud_id=sol.id,
-                    codigo_reembolso=sol.codigo,
-                    socio_nombre=socio.nombre_completo,
-                    socio_rut=socio.rut,
-                    numero_cheque=pago.numero_cheque_o_transferencia or "",
-                    banco_emisor=pago.banco_emisor or "BancoEstado",
-                    monto_reembolso=int(sol.monto_reembolso),
-                    fecha_emision=pago.fecha_pago or "",
-                    dias_en_transito=dias,
-                    alerta_60_dias=dias >= cls.DIAS_ALERTA_CHEQUE,
-                )
-            )
-        return salida
+        """Deshabilitado operativamente: el sistema opera 100% con Transferencias Bancarias sin cheques en tránsito."""
+        return []
 
     @classmethod
     async def listar_nominas_masivas_pendientes(
@@ -1002,7 +963,7 @@ class ConciliacionService:
         usuario: User,
         ip_origen: str = "127.0.0.1",
     ) -> CartolaConciliacionResultOut:
-        """Cruza movimientos de cartola BancoEstado contra cheques de reembolso y nóminas masivas de bonos."""
+        """Cruza movimientos de cartola BancoEstado contra transferencias de reembolso y nóminas masivas de bonos."""
         stmt = (
             select(PagoReembolso, SolicitudReembolso, User)
             .join(SolicitudReembolso, PagoReembolso.solicitud_id == SolicitudReembolso.id)
@@ -1228,7 +1189,7 @@ class ConciliacionService:
                 recurso_tipo="CartolaBancoEstado",
                 recurso_id=payload.archivo_nombre[:60],
                 detalles=(
-                    f"Cartola {payload.archivo_nombre}: {len(conciliados)} cheque(s) de reembolso y "
+                    f"Cartola {payload.archivo_nombre}: {len(conciliados)} transferencia(s) de reembolso y "
                     f"{len(nominas_conciliadas)} nómina(s) masiva(s) conciliadas a PAGADO por "
                     f"${monto_total:,.0f} CLP ({sin_coincidencia} movimientos sin cruce)."
                 ),

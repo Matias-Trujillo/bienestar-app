@@ -977,7 +977,7 @@ async def registrar_pago_reembolso(
     admin_user: User,
     db: AsyncSession,
 ) -> SolicitudReembolso:
-    """Registra el pago efectivo (cheque/transferencia) en tabla 3FN pagos_reembolso y marca PAGADO (HU-04)."""
+    """Registra el pago efectivo por transferencia en tabla 3FN pagos_reembolso y marca PAGADO (HU-04)."""
     solicitud = await db.scalar(
         select(SolicitudReembolso)
         .options(selectinload(SolicitudReembolso.socio), selectinload(SolicitudReembolso.pago))
@@ -999,7 +999,7 @@ async def registrar_pago_reembolso(
 
     num_doc = (numero_cheque_o_transferencia or "").strip()
     if len(num_doc) < 2:
-        raise ValueError("Debe ingresar el número de cheque o comprobante de transferencia.")
+        raise ValueError("Debe ingresar el número de comprobante de transferencia.")
 
     pago = solicitud.pago
     if not pago:
@@ -1007,7 +1007,7 @@ async def registrar_pago_reembolso(
         solicitud.pago = pago
         db.add(pago)
 
-    pago.metodo_pago = (metodo_pago or "Cheque").strip()
+    pago.metodo_pago = (metodo_pago or "Transferencia").strip()
     pago.numero_cheque_o_transferencia = num_doc
     pago.banco_emisor = (banco_emisor or "BancoEstado").strip()
     pago.fecha_pago = (fecha_pago or date.today().isoformat()).strip()
@@ -1041,7 +1041,7 @@ async def registrar_pago_reembolso(
         .where(SolicitudReembolso.id == solicitud_id)
     )
 
-    # Disparar correo oficial de solicitud finalizada / lista para retiro de cheque
+    # Disparar correo oficial de solicitud finalizada / transferencia emitida
     try:
         from app.services.afiliacion_service import sincronizar_smtp_desde_db
         from app.services.email_service import generar_correo_pago_finalizado
@@ -1073,7 +1073,7 @@ async def revertir_pago_reembolso(
     admin_user: User,
     db: AsyncSession,
 ) -> SolicitudReembolso:
-    """Revierte un pago registrado (ej. cheque caducado o error de documento) devolviendo el reembolso a Aprobado."""
+    """Revierte un pago registrado (ej. rebote o error de comprobante) devolviendo el reembolso a Aprobado."""
     motivo_limpio = (motivo or "").strip()
     if len(motivo_limpio) < 5:
         raise ValueError("Debe ingresar un motivo válido (mínimo 5 caracteres) para revertir el pago.")

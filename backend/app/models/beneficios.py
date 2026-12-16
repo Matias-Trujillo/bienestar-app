@@ -164,7 +164,7 @@ class DetalleNominaMasiva(Base, TimestampMixin):
     decreto_asociado: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     decreto_digital_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     
-    metodo_pago: Mapped[str] = mapped_column(String(40), default="Cheque")
+    metodo_pago: Mapped[str] = mapped_column(String(40), default="Transferencia")
     numero_cheque: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
     banco: Mapped[Optional[str]] = mapped_column(String(100), default="BancoEstado")
     estado_pago: Mapped[str] = mapped_column(String(30), default="EMITIDO")

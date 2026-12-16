@@ -174,7 +174,7 @@ export const DetalleSolicitudModal: React.FC<DetalleSolicitudModalProps> = ({
                 {[
                   { n: 1, t: '1. En Revisión' },
                   { n: 2, t: '2. Pend. Pago' },
-                  { n: 3, t: '3. Cheque / Transf.' },
+                  { n: 3, t: '3. Transferencia' },
                   { n: 4, t: '4. Conforme' },
                 ].map((et) => (
                   <div
@@ -285,7 +285,7 @@ export const DetalleSolicitudModal: React.FC<DetalleSolicitudModalProps> = ({
                 <div>
                   <span className="text-emerald-700 block">Método / Documento</span>
                   <strong>
-                    {solicitud.metodo_pago || 'Cheque'} N° {solicitud.numero_cheque_o_transferencia || '—'}
+                    {solicitud.metodo_pago || 'Transferencia'} N° {solicitud.numero_cheque_o_transferencia || '—'}
                   </strong>
                 </div>
                 <div>

@@ -166,7 +166,7 @@ class PagoReembolso(Base, TimestampMixin):
         nullable=False,
         index=True,
     )
-    metodo_pago: Mapped[str] = mapped_column(String(40), default="Cheque")
+    metodo_pago: Mapped[str] = mapped_column(String(40), default="Transferencia")
     numero_cheque_o_transferencia: Mapped[str] = mapped_column(String(60), default="")
     banco_emisor: Mapped[str] = mapped_column(String(60), default="BancoEstado")
     fecha_pago: Mapped[str] = mapped_column(String(10), default="")

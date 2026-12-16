@@ -45,11 +45,11 @@ async def test_flujo_completo_hu04_pago_y_hu10_recepcion_conforme(
     )
     assert sol.estado == EstadoReembolso.APROBADO
 
-    # 3. Registrar pago con cheque/transferencia (HU-04 paso 2 -> PAGADO)
+    # 3. Registrar pago por transferencia (HU-04 paso 2 -> PAGADO)
     sol = await registrar_pago_reembolso(
         solicitud_id=sol.id,
-        metodo_pago="Cheque",
-        numero_cheque_o_transferencia="CHQ-998877",
+        metodo_pago="Transferencia",
+        numero_cheque_o_transferencia="TRF-998877",
         banco_emisor="BancoEstado",
         fecha_pago="2026-11-25",
         hora_proceso="15:40",
@@ -58,7 +58,7 @@ async def test_flujo_completo_hu04_pago_y_hu10_recepcion_conforme(
     )
     assert sol.estado == EstadoReembolso.PAGADO
     assert sol.pago is not None
-    assert sol.pago.numero_cheque_o_transferencia == "CHQ-998877"
+    assert sol.pago.numero_cheque_o_transferencia == "TRF-998877"
     assert sol.pago.fecha_pago == "2026-11-25"
     assert sol.pago.hora_proceso == "15:40"
 
@@ -74,7 +74,7 @@ async def test_flujo_completo_hu04_pago_y_hu10_recepcion_conforme(
 
     out = solicitud_to_out(sol)
     assert out.estado == "pagado"
-    assert out.numero_cheque_o_transferencia == "CHQ-998877"
+    assert out.numero_cheque_o_transferencia == "TRF-998877"
     assert out.recepcion_conforme is True
 
 

@@ -103,7 +103,7 @@ const ReceiptPreviewModal: React.FC<{
             <div className="flex justify-between pt-2 border-t border-slate-200/80">
               <span className="text-slate-500">Documento de Pago:</span>
               <span className="font-mono font-semibold text-slate-800">
-                {receipt.metodoPago || 'Cheque'} N° {receipt.numeroDocumento}
+                {receipt.metodoPago || 'Transferencia'} N° {receipt.numeroDocumento}
               </span>
             </div>
           )}
@@ -421,7 +421,7 @@ export const MovementsTable: React.FC = () => {
                     </span>
                     {m.numeroDocumento && (
                       <div className="text-[10px] font-mono text-slate-500 mt-0.5">
-                        {m.metodoPago || 'Cheque'} N° {m.numeroDocumento}
+                        {m.metodoPago || 'Transferencia'} N° {m.numeroDocumento}
                       </div>
                     )}
                   </td>
