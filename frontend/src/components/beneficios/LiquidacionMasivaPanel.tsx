@@ -60,6 +60,15 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
   onEjecutarNomina,
   onAnularNominaPruebas,
 }) => {
+  const [confirmarDeficit, setConfirmarDeficit] = React.useState(false);
+
+  React.useEffect(() => {
+    setConfirmarDeficit(false);
+  }, [simulacionResult]);
+
+  const hayDeficitProyectado =
+    simulacionResult !== null && simulacionResult.fondos_suficientes === false;
+
   return (
     <div className="space-y-6">
       <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-6">
@@ -72,7 +81,7 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
               Generación Masiva de Bonos de Calendario y Pago Bancario
             </h2>
             <p className="text-xs text-slate-500 max-w-3xl mt-1 leading-relaxed">
-              Los socios no tramitan estos bonos en su portal. La Municipalidad genera el masivo en 1 clic, revisa el resumen (socios beneficiados, monto por usuario y monto total), descarga el Excel para transferir a las cuentas bancarias y luego sube la Cartola BancoEstado en Control Financiero para marcar todo como <strong>PAGADO</strong>.
+              Los socios no tramitan estos bonos en su portal. La Municipalidad genera el masivo en 1 clic, revisa el resumen (socios beneficiados, monto por usuario y monto total) y luego entra a <strong>Finanzas → Por Pagar</strong> para descargar el Excel oficial (.xlsx) y liquidar las transferencias.
             </p>
           </div>
 
@@ -271,6 +280,71 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
               </div>
             </div>
 
+            {/* Indicador de Disponibilidad de Caja Real y Alerta de Déficit (Opción A) */}
+            <div
+              className={`p-4 rounded-2xl border text-xs space-y-2.5 ${
+                hayDeficitProyectado
+                  ? 'bg-rose-50/80 border-rose-300 text-rose-950'
+                  : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-4 tabular-nums">
+                  <span>
+                    Saldo Caja Actual:{' '}
+                    <strong>{formatCurrency(simulacionResult.saldo_caja_disponible ?? 0)}</strong>
+                  </span>
+                  <span>
+                    Costo Nómina:{' '}
+                    <strong>{formatCurrency(simulacionResult.monto_total_requerido)}</strong>
+                  </span>
+                  <span>
+                    Saldo Proyectado:{' '}
+                    <strong className={hayDeficitProyectado ? 'text-rose-700' : 'text-[#166534]'}>
+                      {formatCurrency(simulacionResult.saldo_proyectado ?? 0)}
+                    </strong>
+                  </span>
+                </div>
+                {hayDeficitProyectado && (
+                  <Link
+                    href="/finanzas?tab=utm"
+                    className="px-3 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-700 font-bold hover:bg-rose-100 transition"
+                  >
+                    Ir a Finanzas (Registrar Ingreso) →
+                  </Link>
+                )}
+              </div>
+
+              {hayDeficitProyectado ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] leading-relaxed text-rose-900">
+                    <strong>Aviso de Déficit Presupuestario:</strong> Al emitir esta nómina sin haber
+                    registrado ingresos suficientes (Subvención UTM o Planillas 4%), la Caja de
+                    Tesorería quedará en saldo negativo por{' '}
+                    <strong>{formatCurrency(simulacionResult.saldo_proyectado ?? 0)}</strong>. Puedes
+                    ingresar primero los fondos en Finanzas o autorizar la emisión igualmente (podrás
+                    deshacerla si ocurre cualquier inconveniente).
+                  </p>
+                  <label className="inline-flex items-center gap-2 font-bold text-rose-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmarDeficit}
+                      onChange={(e) => setConfirmarDeficit(e.target.checked)}
+                      className="rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+                    />
+                    <span>
+                      Entiendo que quedará en déficit en Caja y autorizo emitir esta nómina masiva de
+                      todas formas
+                    </span>
+                  </label>
+                </div>
+              ) : (
+                <p className="text-[11px] text-[#166534]">
+                  ✓ Existen fondos disponibles suficientes en Caja Real para respaldar esta emisión masiva.
+                </p>
+              )}
+            </div>
+
             {/* Parámetros de Formalización */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
               <div>
@@ -310,6 +384,8 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                   <thead className="bg-slate-100 text-slate-600 sticky top-0 font-semibold text-[11px]">
                     <tr>
                       <th className="py-2.5 px-3">Socio & RUN</th>
+                      <th className="py-2.5 px-3">Banco</th>
+                      <th className="py-2.5 px-3">N° Cuenta</th>
                       <th className="py-2.5 px-3">Antigüedad</th>
                       <th className="py-2.5 px-3">Criterio 6 Meses</th>
                       <th className="py-2.5 px-3">Monto CLP</th>
@@ -332,6 +408,12 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
                           <span className="text-[10px] text-slate-400 font-mono">
                             {item.rut} • {item.departamento}
                           </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700 font-medium">
+                          {item.banco_nombre || <span className="text-slate-400 italic">—</span>}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-slate-700">
+                          {item.numero_cuenta_bancaria || <span className="text-slate-400 italic">—</span>}
                         </td>
                         <td className="py-2.5 px-3 font-medium">{item.antiguedad_texto}</td>
                         <td className="py-2.5 px-3">
@@ -377,7 +459,11 @@ export const LiquidacionMasivaPanel: React.FC<LiquidacionMasivaPanelProps> = ({
               <button
                 type="button"
                 onClick={onEjecutarNomina}
-                disabled={isEjecutando || simulacionResult.total_socios_beneficiados === 0}
+                disabled={
+                  isEjecutando ||
+                  simulacionResult.total_socios_beneficiados === 0 ||
+                  (hayDeficitProyectado && !confirmarDeficit)
+                }
                 className="w-full sm:w-auto px-6 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-md transition flex items-center justify-center gap-2 text-center cursor-pointer disabled:opacity-50"
               >
                 <SendIcon className={`w-4 h-4 ${isEjecutando ? 'animate-spin' : ''}`} />

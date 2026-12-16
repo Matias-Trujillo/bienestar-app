@@ -194,7 +194,7 @@ export function BandejaUnificadaAprobaciones({
   const [beneficioDetalle, setBeneficioDetalle] = useState<SolicitudBeneficioItem | null>(null);
   const [metodoPagoBen, setMetodoPagoBen] = useState<'Transferencia'>('Transferencia');
   const [numeroDocBen, setNumeroDocBen] = useState('');
-  const [bancoBen, setBancoBen] = useState('BancoEstado');
+  const [bancoBen, setBancoBen] = useState('Banco');
   const [fechaPagoBen, setFechaPagoBen] = useState(new Date().toISOString().slice(0, 10));
   const [horaPagoBen, setHoraPagoBen] = useState(new Date().toTimeString().slice(0, 5));
 
@@ -409,7 +409,7 @@ export function BandejaUnificadaAprobaciones({
           accion: 'LIQUIDAR',
           metodo_pago: metodoPagoBen,
           numero_cheque: numeroDocBen.trim(),
-          banco: bancoBen.trim() || 'BancoEstado',
+          banco: bancoBen.trim() || 'Banco',
           observaciones: `Pago registrado el ${fechaPagoBen} a las ${horaPagoBen}`,
         }),
       });
@@ -745,7 +745,7 @@ export function BandejaUnificadaAprobaciones({
                                 setBeneficioAPagar(f.rawBeneficio!);
                                 setMetodoPagoBen('Transferencia');
                                 setNumeroDocBen('');
-                                setBancoBen('BancoEstado');
+                                setBancoBen('Banco');
                                 setFechaPagoBen(new Date().toISOString().slice(0, 10));
                                 setHoraPagoBen(new Date().toTimeString().slice(0, 5));
                               }}
@@ -772,7 +772,7 @@ export function BandejaUnificadaAprobaciones({
                                   montoReembolso: b.monto_calculado || 0,
                                   metodoPago: b.metodo_pago || 'Transferencia',
                                   numeroDocumento: b.numero_cheque || '',
-                                  bancoEmisor: b.banco_emisor || 'BancoEstado',
+                                  bancoEmisor: b.banco_emisor || 'Banco',
                                   fechaPago: (b.fecha_liquidacion || '').slice(0, 10),
                                   horaProceso: (b.fecha_liquidacion || '').slice(11, 16),
                                   recepcionConforme: false,
@@ -1190,7 +1190,7 @@ export function BandejaUnificadaAprobaciones({
                   <div className="flex justify-between text-slate-700">
                     <span>Banco / Fecha:</span>
                     <span className="font-semibold tabular-nums">
-                      {beneficioDetalle.banco_emisor || 'BancoEstado'} • {beneficioDetalle.fecha_liquidacion || '—'}
+                      {beneficioDetalle.banco_emisor || 'Banco'} • {beneficioDetalle.fecha_liquidacion || '—'}
                     </span>
                   </div>
                 </div>

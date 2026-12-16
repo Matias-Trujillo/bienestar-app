@@ -197,7 +197,7 @@ class MovimientoCartolaIn(BaseModel):
 
 
 class CartolaBancoEstadoIn(BaseModel):
-    archivo_nombre: str = Field(default="cartola_bancoestado.csv", max_length=200)
+    archivo_nombre: str = Field(default="cartola_bancos.csv", max_length=200)
     movimientos: List[MovimientoCartolaIn] = Field(..., min_length=1)
 
 
@@ -262,6 +262,8 @@ class PagoPendienteItemOut(BaseModel):
     socio_nombre: str
     socio_email: str = ""
     departamento: str = ""
+    banco_socio: str = ""
+    numero_cuenta_socio: str = ""
     monto_clp: int
     estado_pago: str  # "POR_PAGAR" o "REBOTADO"
     nro_comprobante_banco: str = ""

@@ -178,6 +178,8 @@ class CargaMasivaSocioIn(BaseModel):
     mesesAntiguedad: Optional[int] = 12
     rol: Optional[str] = "socio"
     saldoSaludDisponible: Optional[int] = 150000
+    bancoNombre: Optional[str] = ""
+    numeroCuentaBancaria: Optional[str] = ""
     cargas: List[CargaMasivaDependienteIn] = Field(default_factory=list)
 
 
@@ -197,6 +199,8 @@ class CrearSocioDirectoIn(BaseModel):
     calidadContractual: Literal["Planta", "Contrata"] = "Planta"
     grado: str = Field(default="14", min_length=1, max_length=10)
     mesesAntiguedad: int = Field(default=0, ge=0, le=600)
+    bancoNombre: Optional[str] = Field(default="", max_length=80)
+    numeroCuentaBancaria: Optional[str] = Field(default="", max_length=60)
     enviarCorreo: bool = True
 
     @field_validator("rut")
@@ -222,6 +226,8 @@ class CrearSocioDirectoOut(BaseModel):
     calidadContractual: str
     grado: str
     mesesAntiguedad: int
+    bancoNombre: str = ""
+    numeroCuentaBancaria: str = ""
     claveTemporal: str
     correoEnviado: bool
     mensaje: str

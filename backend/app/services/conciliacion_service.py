@@ -448,7 +448,7 @@ class ConciliacionService:
         usuario: User,
         ip_origen: str = "127.0.0.1",
     ) -> ConciliacionPlanillaDetalleOut:
-        """Cruza la planilla RRHH (Cód. 47) contra el padrón de socios activos y el depósito BancoEstado."""
+        """Cruza la planilla RRHH (Cód. 47) contra el padrón de socios activos y el depósito bancario."""
         ya_confirmada = await db.scalar(
             select(ConciliacionPlanilla).where(
                 ConciliacionPlanilla.periodo == payload.periodo,
@@ -688,7 +688,7 @@ class ConciliacionService:
                 recurso_id=conciliacion.codigo,
                 detalles=(
                     f"Conciliación {conciliacion.codigo} período {periodo}: RRHH ${monto_declarado_rrhh:,.0f} vs "
-                    f"BancoEstado ${monto_cartola_banco:,.0f} (dif ${diferencia_clp:,.0f}). "
+                    f"Banco ${monto_cartola_banco:,.0f} (dif ${diferencia_clp:,.0f}). "
                     f"Al día: {al_dia} (variaciones salariales detectadas: {con_variacion_sueldo}), Brechas: {con_brecha}."
                 ),
                 ip_origen=ip_origen,
@@ -930,7 +930,7 @@ class ConciliacionService:
     async def listar_nominas_masivas_pendientes(
         cls, db: AsyncSession
     ) -> List[NominaMasivaPendienteOut]:
-        """Lista las nóminas masivas (Bono Invierno / Navidad) pendientes de pago en cartola BancoEstado."""
+        """Lista las nóminas masivas (Bono Invierno / Navidad) pendientes de pago en cartola de bancos."""
         nominas = (
             await db.scalars(
                 select(NominaMasiva)
@@ -963,7 +963,7 @@ class ConciliacionService:
         usuario: User,
         ip_origen: str = "127.0.0.1",
     ) -> CartolaConciliacionResultOut:
-        """Cruza movimientos de cartola BancoEstado contra transferencias de reembolso y nóminas masivas de bonos."""
+        """Cruza movimientos de cartola bancaria contra transferencias de reembolso y nóminas masivas de bonos."""
         stmt = (
             select(PagoReembolso, SolicitudReembolso, User)
             .join(SolicitudReembolso, PagoReembolso.solicitud_id == SolicitudReembolso.id)

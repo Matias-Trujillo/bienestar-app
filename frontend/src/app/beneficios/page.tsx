@@ -76,7 +76,7 @@ export default function BeneficiosPage() {
     observaciones: 'Cumple con feriado legal continuo superior a 10 días hábiles. Asignación directa.',
     metodo_pago: 'Transferencia',
     numero_cheque: 'TRF-885102',
-    banco: 'BancoEstado',
+    banco: 'Banco',
   });
 
   const [formValidacion, setFormValidacion] = useState<FormValidacionBono>({
@@ -85,7 +85,7 @@ export default function BeneficiosPage() {
     observaciones: '',
     metodo_pago: 'Transferencia',
     numero_cheque: '',
-    banco: 'BancoEstado',
+    banco: 'Banco',
   });
 
   // Estados nómina masiva
@@ -365,8 +365,9 @@ export default function BeneficiosPage() {
         decreto_marco: decretoMarco,
         acuerdo_directorio_acta: actaDirectorio,
         metodo_pago: 'Transferencia Masiva',
-        banco_emisor: 'BancoEstado',
+        banco_emisor: 'Banco',
         incluir_directiva: incluirDirectiva,
+        confirmar_con_deficit: simulacionResult.fondos_suficientes === false,
         detalles: simulacionResult.items,
       };
 
@@ -553,7 +554,7 @@ export default function BeneficiosPage() {
               observaciones: sol.observaciones_admin || '',
               metodo_pago: 'Transferencia',
               numero_cheque: `TRF-${880000 + sol.id}`,
-              banco: 'BancoEstado',
+              banco: 'Banco',
             });
           }}
           onVerDocumento={(doc) => setModalVisorDoc(doc)}

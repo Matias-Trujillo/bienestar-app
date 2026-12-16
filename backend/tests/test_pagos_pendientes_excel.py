@@ -21,7 +21,11 @@ from app.models import (
     User,
     UserRole,
 )
+from app.schemas.admin import EditarUsuarioIn
+from app.schemas.afiliacion import CargaMasivaRequestIn, CargaMasivaSocioIn
 from app.schemas.beneficios import EjecutarNominaRequest, SimularNominaRequest
+from app.services.admin_service import AdminService
+from app.services.afiliacion_service import AfiliacionService
 from app.services.beneficios_service import BeneficiosService
 from app.services.conciliacion_service import ConciliacionService
 from app.services.pagos_pendientes_service import PagosPendientesService
@@ -34,7 +38,9 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     usuario_admin: User,
     param_grado_15: ParametroSistema,
 ) -> None:
-    """Valida: Invierno % variable, .xlsx con DataValidation select, rebotes PAGO_PARCIAL -> segundo Excel solo faltantes -> PAGADA."""
+    """Valida: Invierno % variable, .xlsx con DataValidation select, rebotes PAGO_PARCIAL -> segundo Excel solo faltantes -> PAGADA, datos bancarios y déficit Opción A."""
+    socio_habilitado.banco_nombre = "BancoEstado"
+    socio_habilitado.numero_cuenta_bancaria = "1122334455"
     socio_2 = User(
         rut="15.444.333-2",
         email="socio2@mperalillo.cl",
@@ -49,12 +55,15 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
         saldo_salud_disponible=150000,
         saldo_salud_total_anual=150000,
         cargas_registradas=0,
+        banco_nombre="Banco de Chile",
+        numero_cuenta_bancaria="99887766",
     )
     db_session.add(socio_2)
     await db_session.commit()
     await db_session.refresh(socio_2)
 
     # 1. Simular Bono de Invierno con porcentaje personalizado (10.0% de $750.000 = $75.000)
+    # También verifica alerta de déficit en Caja Real (Opción A permite ejecutar igual)
     sim = await BeneficiosService.simular_nomina_masiva(
         db_session,
         SimularNominaRequest(
@@ -67,6 +76,11 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     assert sim.total_socios_beneficiados == 2
     assert sim.monto_unitario == 75000
     assert sim.monto_total_requerido == 150000
+    assert sim.saldo_caja_disponible == 0
+    assert sim.saldo_proyectado == -150000
+    assert sim.fondos_suficientes is False
+    bancos_sim = {it.banco_nombre for it in sim.items}
+    assert bancos_sim == {"BancoEstado", "Banco de Chile"}
 
     nomina = await BeneficiosService.ejecutar_nomina_masiva(
         db_session,
@@ -78,6 +92,7 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
             porcentaje=10.0,
             decreto_marco="DEC-774/2026",
             acuerdo_directorio_acta="Acta N° 05/2026",
+            confirmar_con_deficit=True,
             detalles=sim.items,
         ),
     )
@@ -120,8 +135,9 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
     assert resumen.total_beneficios_ind == 1
     assert resumen.total_reembolsos == 1
     assert resumen.monto_total_por_pagar == 290000
+    assert any(it.banco_socio == "Banco de Chile" and it.numero_cuenta_socio == "99887766" for it in resumen.items)
 
-    # 4. Descargar Excel .xlsx real y verificar columnas de trámite + lista desplegable SELECT en col J
+    # 4. Descargar Excel .xlsx real y verificar columnas Banco/N° Cuenta + lista desplegable SELECT en col L
     filename, xlsx_bytes = await PagosPendientesService.generar_excel_xlsx(db_session)
     assert filename.endswith(".xlsx")
 
@@ -132,16 +148,21 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
 
     assert ws.cell(row=1, column=2).value == "Categoria_Tramite"
     assert ws.cell(row=1, column=4).value == "Detalle_Tramite"
-    assert ws.cell(row=1, column=10).value == "Estado_Pago"
+    assert ws.cell(row=1, column=9).value == "Banco"
+    assert ws.cell(row=1, column=10).value == "Numero_Cuenta"
+    assert ws.cell(row=1, column=11).value == "Monto_CLP"
+    assert ws.cell(row=1, column=12).value == "Estado_Pago"
     categorias_excel = {str(ws.cell(row=r, column=2).value) for r in range(2, 6)}
     assert categorias_excel == {"Nómina Masiva", "Beneficio Individual", "Reembolso Médico"}
+    bancos_excel = {str(ws.cell(row=r, column=9).value) for r in range(2, 6)}
+    assert "Banco de Chile" in bancos_excel
 
     dvs = list(ws.data_validations.dataValidation)
     assert len(dvs) == 1
     assert dvs[0].type == "list"
     assert dvs[0].formula1 == '"POR_PAGAR,PAGADO,REBOTADO"'
     assert dvs[0].showDropDown is False
-    assert "J2:J5" in str(dvs[0].sqref)
+    assert "L2:L5" in str(dvs[0].sqref)
 
     # También validar descarga filtrada solo Beneficios Individuales / Reembolsos
     fn_rmb, _ = await PagosPendientesService.generar_excel_xlsx(db_session, tipo="REEMBOLSO")
@@ -161,9 +182,9 @@ async def test_flujo_unificado_por_pagar_excel_select_rebotes_y_porcentaje_invie
 
     # 5. Simular edición en Excel: 1 masivo PAGADO, 1 masivo REBOTADO, RMB PAGADO, BEN queda POR_PAGAR
     id_col = 1
-    estado_col = 10
-    comp_col = 11
-    obs_col = 12
+    estado_col = 12
+    comp_col = 13
+    obs_col = 14
 
     for r in range(2, 6):
         reg_val = str(ws.cell(row=r, column=id_col).value)
@@ -300,7 +321,7 @@ async def test_probidad_impide_autopago_beneficio_individual_desde_excel(
     _, xlsx_bytes = await PagosPendientesService.generar_excel_xlsx(db_session, tipo="BENEFICIO")
     wb = load_workbook(io.BytesIO(xlsx_bytes), data_only=False)
     ws = wb["Pagos_Por_Pagar"]
-    ws.cell(row=2, column=10, value="PAGADO")
+    ws.cell(row=2, column=12, value="PAGADO")
     buf = io.BytesIO()
     wb.save(buf)
 
@@ -316,3 +337,49 @@ async def test_probidad_impide_autopago_beneficio_individual_desde_excel(
 
     await db_session.refresh(sol_propia)
     assert sol_propia.estado == "APROBADO"
+
+
+@pytest.mark.asyncio
+async def test_datos_bancarios_carga_masiva_y_edicion_admin(
+    db_session: AsyncSession,
+    usuario_admin: User,
+) -> None:
+    """Valida que carga masiva y edición en Admin persistan banco_nombre y numero_cuenta_bancaria."""
+    res_masiva = await AfiliacionService.procesar_carga_masiva_socios(
+        db_session,
+        CargaMasivaRequestIn(
+            registros=[
+                CargaMasivaSocioIn(
+                    rut="14.555.665-1",
+                    nombreCompleto="Camila Rojas Pérez",
+                    email="crojas@mperalillo.cl",
+                    departamento="Obras",
+                    bancoNombre="Banco BCI",
+                    numeroCuentaBancaria="77889900",
+                )
+            ],
+            enviarCorreos=False,
+        ),
+        evaluador=usuario_admin,
+    )
+    assert res_masiva["errores"] == []
+    assert res_masiva["sociosCreados"] == 1
+    u = await db_session.scalar(select(User).where(User.email == "crojas@mperalillo.cl"))
+    assert u is not None
+    assert u.banco_nombre == "Banco BCI"
+    assert u.numero_cuenta_bancaria == "77889900"
+
+    edit_res = await AdminService().editar_usuario(
+        db_session,
+        u.id,
+        EditarUsuarioIn(
+            banco_nombre="Banco Santander",
+            numero_cuenta_bancaria="0001234567",
+        ),
+        current_user=usuario_admin,
+    )
+    assert any("banco" in c.lower() for c in edit_res["cambios"])
+    await db_session.refresh(u)
+    assert u.banco_nombre == "Banco Santander"
+    assert u.numero_cuenta_bancaria == "0001234567"
+

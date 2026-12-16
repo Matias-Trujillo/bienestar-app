@@ -49,6 +49,8 @@ class UserOut(BaseModel):
     tieneDobleVista: bool = False
     puedeAccederAdmin: bool = False
     accesoAnterior: Optional[str] = None
+    bancoNombre: str = ""
+    numeroCuentaBancaria: str = ""
 
 
 class TokenResponse(BaseModel):

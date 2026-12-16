@@ -241,6 +241,8 @@ def to_out(
         tieneDobleVista=bool(u.is_superuser or rol_str != UserRole.SOCIO.value),
         puedeAccederAdmin=acceso_admin_final,
         accesoAnterior=acceso_anterior_val,
+        bancoNombre=(getattr(u, "banco_nombre", None) or ""),
+        numeroCuentaBancaria=(getattr(u, "numero_cuenta_bancaria", None) or ""),
     )
 
 

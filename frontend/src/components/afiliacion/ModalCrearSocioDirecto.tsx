@@ -52,6 +52,8 @@ export const ModalCrearSocioDirecto: React.FC<ModalCrearSocioDirectoProps> = ({
   const [calidadContractual, setCalidadContractual] = useState<'Planta' | 'Contrata'>('Planta');
   const [grado, setGrado] = useState('14');
   const [mesesAntiguedad, setMesesAntiguedad] = useState<number>(0);
+  const [bancoNombre, setBancoNombre] = useState<string>('');
+  const [numeroCuentaBancaria, setNumeroCuentaBancaria] = useState<string>('');
   const [enviarCorreo, setEnviarCorreo] = useState<boolean>(true);
   const [enviando, setEnviando] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -72,6 +74,8 @@ export const ModalCrearSocioDirecto: React.FC<ModalCrearSocioDirectoProps> = ({
     setCalidadContractual('Planta');
     setGrado('14');
     setMesesAntiguedad(0);
+    setBancoNombre('');
+    setNumeroCuentaBancaria('');
     setEnviarCorreo(true);
     setErrorMsg(null);
     setCreado(null);
@@ -126,6 +130,8 @@ export const ModalCrearSocioDirecto: React.FC<ModalCrearSocioDirectoProps> = ({
           calidadContractual,
           grado: grado.trim() || '14',
           mesesAntiguedad: Number(mesesAntiguedad) || 0,
+          bancoNombre: bancoNombre.trim(),
+          numeroCuentaBancaria: numeroCuentaBancaria.trim(),
           enviarCorreo,
         }),
       });
@@ -350,6 +356,33 @@ export const ModalCrearSocioDirecto: React.FC<ModalCrearSocioDirectoProps> = ({
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006799]/25"
                     />
                   </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Banco del Socio
+                  </label>
+                  <input
+                    type="text"
+                    value={bancoNombre}
+                    onChange={(e) => setBancoNombre(e.target.value)}
+                    placeholder="Ej: BancoEstado, Banco de Chile, BCI, Santander"
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006799]/25"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    N° de Cuenta Bancaria
+                  </label>
+                  <input
+                    type="text"
+                    value={numeroCuentaBancaria}
+                    onChange={(e) => setNumeroCuentaBancaria(e.target.value)}
+                    placeholder="Ej: 0012345678 / CuentaRUT"
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006799]/25"
+                  />
                 </div>
               </div>
 

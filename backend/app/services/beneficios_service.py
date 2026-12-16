@@ -589,7 +589,7 @@ class BeneficiosService:
             fecha_revision=ahora,
             metodo_pago=payload.metodo_pago,
             numero_cheque=payload.numero_cheque,
-            banco_emisor=payload.banco or "BancoEstado",
+            banco_emisor=payload.banco or "Banco",
             fecha_liquidacion=ahora if payload.numero_cheque else None,
             liquidado_por_id=admin_user.id if payload.numero_cheque else None,
         )
@@ -680,7 +680,7 @@ class BeneficiosService:
             solicitud.fecha_liquidacion = ahora
             solicitud.metodo_pago = payload.metodo_pago or "Transferencia"
             solicitud.numero_cheque = payload.numero_cheque
-            solicitud.banco_emisor = payload.banco or "BancoEstado"
+            solicitud.banco_emisor = payload.banco or "Banco"
             if payload.observaciones:
                 solicitud.observaciones_admin = (solicitud.observaciones_admin or "") + f" | Liquidación: {payload.observaciones}"
         else:
@@ -858,6 +858,8 @@ class BeneficiosService:
                         decreto_asociado=decreto_default,
                         decreto_digital_url=f"/docs/decretos/{req.tipo_bono}_{req.periodo.replace(' ', '_')}.pdf",
                         numero_cheque_sugerido=f"TRF-{correlativo_ref:03d}",
+                        banco_nombre=(getattr(u, "banco_nombre", None) or ""),
+                        numero_cuenta_bancaria=(getattr(u, "numero_cuenta_bancaria", None) or ""),
                     )
                 )
                 correlativo_ref += 1
@@ -876,10 +878,16 @@ class BeneficiosService:
                         monto=0,
                         decreto_asociado=None,
                         numero_cheque_sugerido=None,
+                        banco_nombre=(getattr(u, "banco_nombre", None) or ""),
+                        numero_cuenta_bancaria=(getattr(u, "numero_cuenta_bancaria", None) or ""),
                     )
                 )
                 
         total_requerido = beneficiados * monto_unitario
+        from app.services.finanzas_service import FinanzasService
+        estado_fin = await FinanzasService.obtener_estado_financiero(db)
+        saldo_caja = int(estado_fin.get("saldo_caja_neto", 0))
+        saldo_proyectado = saldo_caja - total_requerido
         
         return SimularNominaResponse(
             tipo_bono=req.tipo_bono,
@@ -894,6 +902,9 @@ class BeneficiosService:
             monto_total_requerido=total_requerido,
             decreto_marco=decreto_default,
             incluir_directiva=req.incluir_directiva,
+            saldo_caja_disponible=saldo_caja,
+            saldo_proyectado=saldo_proyectado,
+            fondos_suficientes=(saldo_proyectado >= 0),
             items=items,
         )
 
@@ -933,6 +944,16 @@ class BeneficiosService:
             )
 
         total_monto = len(beneficiados) * monto_unitario
+        from app.services.finanzas_service import FinanzasService
+        estado_fin = await FinanzasService.obtener_estado_financiero(db)
+        saldo_caja_antes = int(estado_fin.get("saldo_caja_neto", 0))
+        saldo_proyectado = saldo_caja_antes - total_monto
+        nota_deficit = (
+            f" [ALERTA DÉFICIT PROYECTADO: Saldo caja anterior ${saldo_caja_antes:,.0f}, "
+            f"proyectado ${saldo_proyectado:,.0f} CLP]"
+            if saldo_proyectado < 0
+            else ""
+        )
         bono_id = await cls._resolver_bono_id(db, req.tipo_bono)
         codigo = await cls._generar_codigo_nomina_masiva(db, req.tipo_bono, periodo_limpio)
         metodo_pago = (req.metodo_pago or "Transferencia Masiva").strip()
@@ -981,7 +1002,7 @@ class BeneficiosService:
                 decreto_digital_url=d.decreto_digital_url,
                 metodo_pago=metodo_pago,
                 numero_cheque=ref_linea,
-                banco=req.banco_emisor or "BancoEstado",
+                banco=(d.banco_nombre or req.banco_emisor or "Banco"),
                 estado_pago="PENDIENTE_PAGO" if d.cumple_antiguedad else "EXCLUIDO",
             )
             db.add(detalle)
@@ -1010,7 +1031,7 @@ class BeneficiosService:
                         fecha_revision=ahora,
                         metodo_pago=metodo_pago,
                         numero_cheque=ref_linea,
-                        banco_emisor=req.banco_emisor or "BancoEstado",
+                        banco_emisor=(d.banco_nombre or req.banco_emisor or "Banco"),
                         fecha_liquidacion=None,
                         liquidado_por_id=None,
                     )
@@ -1026,7 +1047,7 @@ class BeneficiosService:
             detalles=(
                 f"Emitida nómina masiva {codigo} '{nomina.titulo}' ({nomina.periodo}) en estado PENDIENTE_PAGO: "
                 f"{nomina.total_socios_beneficiados} socios beneficiados × ${monto_unitario:,.0f} = "
-                f"${nomina.monto_total_liquidado:,.0f} CLP."
+                f"${nomina.monto_total_liquidado:,.0f} CLP.{nota_deficit}"
             ),
         )
         await db.commit()
@@ -1084,7 +1105,7 @@ class BeneficiosService:
                 nomina.periodo,
                 f"{nomina.porcentaje}%",
                 int(d.monto),
-                d.banco or "BancoEstado",
+                d.banco or "Banco",
                 d.metodo_pago or "Transferencia Masiva",
                 d.estado_pago,
             ])
@@ -1100,7 +1121,7 @@ class BeneficiosService:
             nomina.periodo,
             f"{nomina.porcentaje}%",
             int(nomina.monto_total_liquidado),
-            "BancoEstado",
+            "Banco",
             "LOTE MASIVO",
             nomina.estado,
         ])
@@ -1113,7 +1134,7 @@ class BeneficiosService:
     async def exportar_plantilla_cartola_nomina(
         cls, db: AsyncSession, nomina_id: int
     ) -> Tuple[str, bytes]:
-        """Genera una plantilla CSV de Cartola BancoEstado lista para conciliar y marcar como PAGADA la nómina."""
+        """Genera una plantilla CSV de Cartola Bancaria lista para conciliar y marcar como PAGADA la nómina."""
         nomina = await db.scalar(select(NominaMasiva).where(NominaMasiva.id == nomina_id))
         if not nomina:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nómina masiva no encontrada.")
@@ -1130,7 +1151,7 @@ class BeneficiosService:
             int(nomina.monto_total_liquidado),
         ])
         contenido = ("\ufeff" + buf.getvalue()).encode("utf-8")
-        return f"Plantilla_Cartola_BancoEstado_{codigo}.csv", contenido
+        return f"Plantilla_Cartola_Bancos_{codigo}.csv", contenido
 
     # [TEMPORAL_PRUEBAS] Quitar antes de la entrega final del proyecto
     @classmethod

@@ -127,6 +127,8 @@ class AdminService:
             saldo_salud_disponible=int(body.saldo_salud_disponible),
             saldo_salud_total_anual=int(body.saldo_salud_total_anual),
             cargas_registradas=body.cargas_registradas,
+            banco_nombre=(body.banco_nombre or "").strip()[:80],
+            numero_cuenta_bancaria=(body.numero_cuenta_bancaria or "").strip()[:60],
         )
         db.add(nuevo)
         await db.flush()
@@ -184,6 +186,16 @@ class AdminService:
         if body.grado is not None and body.grado.strip() and body.grado != u.grado:
             cambios.append(f"Grado: {body.grado.strip()}")
             u.grado = body.grado.strip()
+        if body.banco_nombre is not None:
+            banco_limpio = body.banco_nombre.strip()[:80]
+            if banco_limpio != (getattr(u, "banco_nombre", None) or ""):
+                cambios.append(f"Banco: {banco_limpio or '(sin banco)'}")
+                u.banco_nombre = banco_limpio
+        if body.numero_cuenta_bancaria is not None:
+            cta_limpia = body.numero_cuenta_bancaria.strip()[:60]
+            if cta_limpia != (getattr(u, "numero_cuenta_bancaria", None) or ""):
+                cambios.append(f"N° Cuenta: {cta_limpia or '(sin cuenta)'}")
+                u.numero_cuenta_bancaria = cta_limpia
 
         if body.password_bloqueada is not None and body.password_bloqueada != bloqueada:
             bloqueada = body.password_bloqueada

@@ -1055,12 +1055,18 @@ class AfiliacionService:
         for item in payload.registros:
             try:
                 run_norm = normalizar_run(item.rut)
+                banco_limpio = (getattr(item, "bancoNombre", None) or "").strip()[:80]
+                cuenta_limpia = (getattr(item, "numeroCuentaBancaria", None) or "").strip()[:60]
                 user = await db.scalar(select(User).where(User.rut == run_norm))
                 if user:
                     user.nombre_completo = item.nombreCompleto
                     user.email = item.email
                     user.departamento = item.departamento or user.departamento
                     user.meses_antiguedad = item.mesesAntiguedad or user.meses_antiguedad
+                    if banco_limpio:
+                        user.banco_nombre = banco_limpio
+                    if cuenta_limpia:
+                        user.numero_cuenta_bancaria = cuenta_limpia
                     socios_actualizados += 1
                 else:
                     clave_temp = generar_clave_temporal_rut(run_norm)
@@ -1076,6 +1082,8 @@ class AfiliacionService:
                         estado_previsional="Al día",
                         saldo_salud_disponible=int(item.saldoSaludDisponible or 150000),
                         cargas_registradas=len(item.cargas),
+                        banco_nombre=banco_limpio,
+                        numero_cuenta_bancaria=cuenta_limpia,
                         intentos_fallidos=0,
                         password_bloqueada=False,
                         debe_cambiar_password=True,

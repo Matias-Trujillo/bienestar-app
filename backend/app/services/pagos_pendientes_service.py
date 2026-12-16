@@ -93,12 +93,19 @@ class PagosPendientesService:
         rows = (await db.execute(stmt)).all()
 
         socio_ids = [d.socio_id for d, _ in rows if d.socio_id]
-        email_map: Dict[int, str] = {}
+        user_map: Dict[int, Tuple[str, str, str]] = {}
         if socio_ids:
             u_rows = (
-                await db.execute(select(User.id, User.email).where(User.id.in_(socio_ids)))
+                await db.execute(
+                    select(User.id, User.email, User.banco_nombre, User.numero_cuenta_bancaria).where(
+                        User.id.in_(socio_ids)
+                    )
+                )
             ).all()
-            email_map = {int(uid): str(em or "") for uid, em in u_rows}
+            user_map = {
+                int(uid): (str(em or ""), str(bn or ""), str(nc or ""))
+                for uid, em, bn, nc in u_rows
+            }
 
         return [
             PagoPendienteItemOut(
@@ -111,8 +118,10 @@ class PagosPendientesService:
                 socio_id=det.socio_id,
                 socio_rut=det.rut,
                 socio_nombre=det.nombre_completo,
-                socio_email=email_map.get(det.socio_id, "") if det.socio_id else "",
+                socio_email=user_map.get(det.socio_id, ("", "", ""))[0] if det.socio_id else "",
                 departamento=det.departamento or "Municipalidad de Peralillo",
+                banco_socio=user_map.get(det.socio_id, ("", "", ""))[1] if det.socio_id else "",
+                numero_cuenta_socio=user_map.get(det.socio_id, ("", "", ""))[2] if det.socio_id else "",
                 monto_clp=int(det.monto or 0),
                 estado_pago="REBOTADO" if det.estado_pago == "REBOTADO" else "POR_PAGAR",
                 nro_comprobante_banco=det.numero_cheque or "",
@@ -153,6 +162,8 @@ class PagosPendientesService:
                     socio_nombre=socio.nombre_completo if socio else "Socio",
                     socio_email=socio.email if socio else "",
                     departamento=(socio.departamento or "") if socio else "",
+                    banco_socio=(getattr(socio, "banco_nombre", None) or "") if socio else "",
+                    numero_cuenta_socio=(getattr(socio, "numero_cuenta_bancaria", None) or "") if socio else "",
                     monto_clp=int(sb.monto_calculado or 0),
                     estado_pago="REBOTADO" if "[REBOTADO]" in obs.upper() else "POR_PAGAR",
                     nro_comprobante_banco=sb.numero_cheque or "",
@@ -202,6 +213,8 @@ class PagosPendientesService:
                     socio_nombre=socio.nombre_completo if socio else "Socio",
                     socio_email=socio.email if socio else "",
                     departamento=(socio.departamento or "") if socio else "",
+                    banco_socio=(getattr(socio, "banco_nombre", None) or "") if socio else "",
+                    numero_cuenta_socio=(getattr(socio, "numero_cuenta_bancaria", None) or "") if socio else "",
                     monto_clp=int(rmb.monto_reembolso or 0),
                     estado_pago="REBOTADO" if es_rebote else "POR_PAGAR",
                     nro_comprobante_banco="",
@@ -277,6 +290,8 @@ class PagosPendientesService:
             "Nombre_Socio",
             "Correo_Institucional",
             "Departamento",
+            "Banco",
+            "Numero_Cuenta",
             "Monto_CLP",
             "Estado_Pago",
             "Nro_Comprobante_Banco",
@@ -295,7 +310,7 @@ class PagosPendientesService:
 
         for col_idx, titulo in enumerate(headers, 1):
             cell = ws.cell(row=1, column=col_idx, value=titulo)
-            cell.fill = editable_header_fill if col_idx in (10, 11, 12) else header_fill
+            cell.fill = editable_header_fill if col_idx in (12, 13, 14) else header_fill
             cell.font = header_font
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             cell.border = thin_border
@@ -311,19 +326,21 @@ class PagosPendientesService:
             ws.cell(row=row_idx, column=6, value=item.socio_nombre)
             ws.cell(row=row_idx, column=7, value=item.socio_email)
             ws.cell(row=row_idx, column=8, value=item.departamento)
+            ws.cell(row=row_idx, column=9, value=item.banco_socio)
+            ws.cell(row=row_idx, column=10, value=item.numero_cuenta_socio)
 
-            c_monto = ws.cell(row=row_idx, column=9, value=int(item.monto_clp))
+            c_monto = ws.cell(row=row_idx, column=11, value=int(item.monto_clp))
             c_monto.number_format = "$#,##0"
             c_monto.alignment = Alignment(horizontal="right", vertical="center")
 
-            c_estado = ws.cell(row=row_idx, column=10, value=item.estado_pago)
+            c_estado = ws.cell(row=row_idx, column=12, value=item.estado_pago)
             c_estado.alignment = Alignment(horizontal="center", vertical="center")
             c_estado.font = Font(name="Calibri", size=11, bold=True)
 
-            ws.cell(row=row_idx, column=11, value=item.nro_comprobante_banco)
-            ws.cell(row=row_idx, column=12, value=item.observacion_pago)
+            ws.cell(row=row_idx, column=13, value=item.nro_comprobante_banco)
+            ws.cell(row=row_idx, column=14, value=item.observacion_pago)
 
-            for c_i in range(1, 13):
+            for c_i in range(1, 15):
                 ws.cell(row=row_idx, column=c_i).border = thin_border
             row_idx += 1
 
@@ -340,9 +357,9 @@ class PagosPendientesService:
             dv.errorTitle = "Estado no válido"
             dv.error = "Seleccione exactamente POR_PAGAR, PAGADO o REBOTADO desde el listado."
             ws.add_data_validation(dv)
-            dv.add(f"J2:J{last_data_row}")
+            dv.add(f"L2:L{last_data_row}")
 
-            rango_estado = f"J2:J{last_data_row}"
+            rango_estado = f"L2:L{last_data_row}"
             ws.conditional_formatting.add(
                 rango_estado,
                 CellIsRule(
@@ -378,11 +395,11 @@ class PagosPendientesService:
                 column=6,
                 value=f"{resumen.total_pendientes} cuenta(s) faltante(s) por pagar",
             ).font = Font(bold=True)
-            c_tot = ws.cell(row=total_row, column=9, value=f"=SUM(I2:I{last_data_row})")
+            c_tot = ws.cell(row=total_row, column=11, value=f"=SUM(K2:K{last_data_row})")
             c_tot.font = Font(bold=True, color="0C2B45")
             c_tot.number_format = "$#,##0"
             c_tot.alignment = Alignment(horizontal="right", vertical="center")
-            for c_i in range(1, 13):
+            for c_i in range(1, 15):
                 cell_t = ws.cell(row=total_row, column=c_i)
                 cell_t.fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
                 cell_t.border = thin_border
@@ -396,10 +413,12 @@ class PagosPendientesService:
             6: 26,
             7: 28,
             8: 22,
-            9: 15,
-            10: 18,
-            11: 24,
-            12: 34,
+            9: 20,
+            10: 22,
+            11: 15,
+            12: 18,
+            13: 24,
+            14: 34,
         }
         for col_i, width in anchos.items():
             ws.column_dimensions[get_column_letter(col_i)].width = width
@@ -417,9 +436,9 @@ class PagosPendientesService:
             ("Reembolsos Médicos Aprobados", f"{resumen.total_reembolsos} ({resumen.monto_reembolsos:,} CLP)"),
             ("", ""),
             ("INSTRUCCIONES DE USO:", ""),
-            ("Paso 1", "Revise en 'Pagos_Por_Pagar' la Categoria_Tramite y Detalle_Tramite de cada socio."),
-            ("Paso 2", "En la columna J ('Estado_Pago'), seleccione PAGADO o REBOTADO en el desplegable."),
-            ("Paso 3", "Opcionalmente indique el comprobante en columna K y motivo de rebote en columna L."),
+            ("Paso 1", "Revise en 'Pagos_Por_Pagar' la Categoria_Tramite, Detalle_Tramite, Banco y Numero_Cuenta."),
+            ("Paso 2", "En la columna L ('Estado_Pago'), seleccione PAGADO o REBOTADO en el desplegable."),
+            ("Paso 3", "Opcionalmente indique el comprobante en columna M y motivo de rebote en columna N."),
             ("Paso 4", "Guarde este mismo archivo .xlsx y súbalo en Finanzas -> Por Pagar (Excel Masivo)."),
             ("Paso 5", "Las cuentas REBOTADO o POR_PAGAR seguirán en el sistema para un nuevo Excel."),
         ]
@@ -644,7 +663,7 @@ class PagosPendientesService:
                 sb.fecha_liquidacion = ahora
                 sb.liquidado_por_id = usuario.id
                 sb.metodo_pago = sb.metodo_pago or "Transferencia"
-                sb.banco_emisor = sb.banco_emisor or "BancoEstado"
+                sb.banco_emisor = sb.banco_emisor or (getattr(sb.socio, "banco_nombre", None) or "Banco")
                 sb.numero_cheque = (comprobante or f"TRF-BEN-{sb.id:04d}")[:60]
                 if obs:
                     sb.observaciones_admin = obs
@@ -730,7 +749,7 @@ class PagosPendientesService:
                     db.add(pago)
                 pago.metodo_pago = "Transferencia"
                 pago.numero_cheque_o_transferencia = (comprobante or rmb.codigo)[:60]
-                pago.banco_emisor = "BancoEstado"
+                pago.banco_emisor = (getattr(rmb.socio, "banco_nombre", None) or "Banco")
                 pago.fecha_pago = hoy_str
                 pago.hora_proceso = hora_str
                 pago.pagado_por_id = usuario.id

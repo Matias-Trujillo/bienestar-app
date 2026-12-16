@@ -491,7 +491,7 @@ const ROLES_ANULACION = new Set(['PRESIDENTE', 'ADMIN', 'SUPERUSUARIO']);
                   <textarea
                     rows={2}
                     maxLength={1000}
-                    placeholder="Ej: Transferencia recibida en cuenta BancoEstado del Servicio de Bienestar..."
+                    placeholder="Ej: Transferencia recibida en cuenta bancaria del Servicio de Bienestar..."
                     value={observaciones}
                     onChange={(e) => setObservaciones(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006799]"

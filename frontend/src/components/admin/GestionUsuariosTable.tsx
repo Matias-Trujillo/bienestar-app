@@ -54,7 +54,7 @@ export const GestionUsuariosTable: React.FC<GestionUsuariosTableProps> = ({
 
     if (!busqueda.trim()) return true;
     const q = busqueda.toLowerCase();
-    return [u.nombreCompleto, u.rut, u.email, u.departamento].some((v) =>
+    return [u.nombreCompleto, u.rut, u.email, u.departamento, u.bancoNombre, u.numeroCuentaBancaria].some((v) =>
       (v || '').toLowerCase().includes(q)
     );
   });
@@ -299,6 +299,21 @@ export const GestionUsuariosTable: React.FC<GestionUsuariosTableProps> = ({
                     </span>
                   </div>
 
+                  <div className="grid grid-cols-2 gap-2 bg-slate-50 px-3 py-2 rounded-xl text-xs">
+                    <div>
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Banco</span>
+                      <span className="font-medium text-slate-700">
+                        {u.bancoNombre || 'Sin registrar'}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">N° Cuenta</span>
+                      <span className="font-mono font-medium text-slate-700">
+                        {u.numeroCuentaBancaria || '—'}
+                      </span>
+                    </div>
+                  </div>
+
                   <div className="flex items-center justify-between bg-slate-50 p-3 rounded-xl text-xs">
                     <div>
                       <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
@@ -398,6 +413,8 @@ export const GestionUsuariosTable: React.FC<GestionUsuariosTableProps> = ({
                 <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase">
                   <th className="py-3 px-4">Socio / Funcionario</th>
                   <th className="py-3 px-4">RUT</th>
+                  <th className="py-3 px-4">Banco</th>
+                  <th className="py-3 px-4">N° Cuenta</th>
                   <th className="py-3 px-4">Rol Asignado</th>
                   <th className="py-3 px-4 text-center">Estado del Socio</th>
                   <th className="py-3 px-4 text-center">Estado de Contraseña</th>
@@ -436,6 +453,16 @@ export const GestionUsuariosTable: React.FC<GestionUsuariosTableProps> = ({
 
                       {/* RUT */}
                       <td className="py-3.5 px-4 font-mono text-slate-600">{u.rut}</td>
+
+                      {/* Banco */}
+                      <td className="py-3.5 px-4 text-slate-700 font-medium">
+                        {u.bancoNombre || <span className="text-slate-400 italic">Sin registrar</span>}
+                      </td>
+
+                      {/* N° Cuenta */}
+                      <td className="py-3.5 px-4 font-mono text-slate-700">
+                        {u.numeroCuentaBancaria || <span className="text-slate-400 italic">—</span>}
+                      </td>
 
                       {/* Rol Asignado y Modalidad de Vistas */}
                       <td className="py-3.5 px-4">

@@ -65,7 +65,7 @@ class AsignacionDirectaVacacionesCreate(BaseModel):
     observaciones: Optional[str] = None
     metodo_pago: str = "Transferencia"
     numero_cheque: Optional[str] = None
-    banco: Optional[str] = "BancoEstado"
+    banco: Optional[str] = "Banco"
 
 
 class ValidarSolicitudRequest(BaseModel):
@@ -74,7 +74,7 @@ class ValidarSolicitudRequest(BaseModel):
     observaciones: Optional[str] = None
     metodo_pago: Optional[str] = "Transferencia"
     numero_cheque: Optional[str] = None
-    banco: Optional[str] = "BancoEstado"
+    banco: Optional[str] = "Banco"
 
 
 class SolicitudBeneficioOut(BaseModel):
@@ -146,6 +146,8 @@ class SimularNominaItem(BaseModel):
     decreto_asociado: Optional[str] = None
     decreto_digital_url: Optional[str] = None
     numero_cheque_sugerido: Optional[str] = None
+    banco_nombre: str = ""
+    numero_cuenta_bancaria: str = ""
 
 
 class SimularNominaRequest(BaseModel):
@@ -172,6 +174,9 @@ class SimularNominaResponse(BaseModel):
     monto_total_requerido: int
     decreto_marco: Optional[str] = None
     incluir_directiva: bool = False
+    saldo_caja_disponible: int = 0
+    saldo_proyectado: int = 0
+    fondos_suficientes: bool = True
     items: List[SimularNominaItem]
 
 
@@ -184,8 +189,9 @@ class EjecutarNominaRequest(BaseModel):
     acuerdo_directorio_acta: Optional[str] = None
     correlativo_cheque_inicial: Optional[int] = None
     metodo_pago: str = "Transferencia Masiva"
-    banco_emisor: str = "BancoEstado"
+    banco_emisor: str = "Banco"
     incluir_directiva: bool = False
+    confirmar_con_deficit: bool = False
     detalles: List[SimularNominaItem]
 
 

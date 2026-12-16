@@ -53,6 +53,8 @@ interface SocioMasivoPreview {
   mesesAntiguedad: number;
   rol: string;
   saldoSaludDisponible: number;
+  bancoNombre: string;
+  numeroCuentaBancaria: string;
   cargas: CargaDependientePreview[];
 }
 
@@ -95,6 +97,8 @@ export const ModalCargaMasivaSocios: React.FC<ModalCargaMasivaSociosProps> = ({
       'MESES_ANTIGUEDAD',
       'ROL',
       'SALDO_SALUD',
+      'BANCO',
+      'NUMERO_CUENTA',
       'CARGAS_FAMILIARES',
     ].join(';');
 
@@ -149,6 +153,14 @@ export const ModalCargaMasivaSocios: React.FC<ModalCargaMasivaSociosProps> = ({
     const idxMeses = headers.findIndex((h) => h.includes('MESES') || h.includes('ANTIGUEDAD'));
     const idxRol = headers.findIndex((h) => h === 'ROL');
     const idxSaldo = headers.findIndex((h) => h.includes('SALDO'));
+    const idxBanco = headers.findIndex((h) => h === 'BANCO' || h.includes('BANCO'));
+    const idxCuenta = headers.findIndex(
+      (h) =>
+        h.includes('NUMERO_CUENTA') ||
+        h.includes('NRO_CUENTA') ||
+        h.includes('CUENTA_BANCARIA') ||
+        h === 'CUENTA'
+    );
     const idxCargasCompactas = headers.findIndex((h) => h.includes('CARGAS'));
     const idxCargaNombre = headers.findIndex((h) => h === 'CARGA_NOMBRE' || h === 'NOMBRE_CARGA');
     const idxCargaRun = headers.findIndex((h) => h === 'CARGA_RUN' || h === 'CARGA_RUT' || h === 'RUN_CARGA');
@@ -181,6 +193,8 @@ export const ModalCargaMasivaSocios: React.FC<ModalCargaMasivaSociosProps> = ({
       const mesesRaw = idxMeses >= 0 ? parseInt(cols[idxMeses], 10) : 12;
       const rolRaw = (idxRol >= 0 ? cols[idxRol] : 'socio') || 'socio';
       const saldoRaw = idxSaldo >= 0 ? parseFloat(cols[idxSaldo]) : 150000;
+      const bancoRaw = (idxBanco >= 0 ? cols[idxBanco] : '') || '';
+      const cuentaRaw = (idxCuenta >= 0 ? cols[idxCuenta] : '') || '';
 
       const socio: SocioMasivoPreview = {
         rut: rutFmt,
@@ -199,6 +213,8 @@ export const ModalCargaMasivaSocios: React.FC<ModalCargaMasivaSociosProps> = ({
         mesesAntiguedad: Number.isNaN(mesesRaw) ? 12 : mesesRaw,
         rol: rolRaw.toLowerCase(),
         saldoSaludDisponible: Number.isNaN(saldoRaw) ? 150000 : saldoRaw,
+        bancoNombre: bancoRaw.trim(),
+        numeroCuentaBancaria: cuentaRaw.trim(),
         cargas: [],
       };
 
@@ -292,6 +308,8 @@ export const ModalCargaMasivaSocios: React.FC<ModalCargaMasivaSociosProps> = ({
           mesesAntiguedad: r.mesesAntiguedad,
           rol: r.rol,
           saldoSaludDisponible: r.saldoSaludDisponible,
+          bancoNombre: r.bancoNombre,
+          numeroCuentaBancaria: r.numeroCuentaBancaria,
           cargas: r.cargas
             .filter((c) => c.runValido && c.nombreCompleto.trim().length >= 2)
             .map((c) => ({
@@ -498,6 +516,8 @@ export const ModalCargaMasivaSocios: React.FC<ModalCargaMasivaSociosProps> = ({
                   <tr className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                     <th className="py-2.5 px-3">RUT Socio</th>
                     <th className="py-2.5 px-3">Nombre Completo / Correo</th>
+                    <th className="py-2.5 px-3">Banco</th>
+                    <th className="py-2.5 px-3">N° Cuenta</th>
                     <th className="py-2.5 px-3">Contrato / Antigüedad</th>
                     <th className="py-2.5 px-3">Cargas Familiares a Incorporar</th>
                   </tr>
@@ -518,6 +538,12 @@ export const ModalCargaMasivaSocios: React.FC<ModalCargaMasivaSociosProps> = ({
                       <td className="py-2.5 px-3">
                         <span className="font-bold text-slate-800 block">{r.nombreCompleto}</span>
                         <span className="text-[11px] text-slate-500">{r.email}</span>
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-700 font-medium">
+                        {r.bancoNombre || <span className="text-slate-400 italic">—</span>}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-slate-700">
+                        {r.numeroCuentaBancaria || <span className="text-slate-400 italic">—</span>}
                       </td>
                       <td className="py-2.5 px-3">
                         <span className="font-semibold text-slate-700 block">

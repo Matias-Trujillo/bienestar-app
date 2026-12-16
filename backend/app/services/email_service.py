@@ -1016,7 +1016,7 @@ def generar_correo_pago_finalizado(
     monto_clp: int,
     metodo_pago: str,
     numero_documento: str,
-    banco_emisor: str = "BancoEstado",
+    banco_emisor: str = "Banco",
     fecha_pago: Optional[str] = None,
     enviar_smtp: bool = True,
     transport: Optional[SmtpTransportProtocol] = None,

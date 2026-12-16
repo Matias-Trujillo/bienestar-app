@@ -291,7 +291,7 @@ export const DetalleSolicitudModal: React.FC<DetalleSolicitudModalProps> = ({
                 <div>
                   <span className="text-emerald-700 block">Banco / Fecha y Hora</span>
                   <strong>
-                    {solicitud.banco_emisor || 'BancoEstado'} • {solicitud.fecha_pago || '—'}{' '}
+                    {solicitud.banco_emisor || 'Banco'} • {solicitud.fecha_pago || '—'}{' '}
                     {solicitud.hora_proceso ? `(${solicitud.hora_proceso})` : ''}
                   </strong>
                 </div>

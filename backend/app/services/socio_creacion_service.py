@@ -103,6 +103,8 @@ class SocioCreacionService:
             saldo_salud_disponible=TOPE_ANUAL_SALUD,
             saldo_salud_total_anual=TOPE_ANUAL_SALUD,
             cargas_registradas=0,
+            banco_nombre=(payload.bancoNombre or "").strip()[:80],
+            numero_cuenta_bancaria=(payload.numeroCuentaBancaria or "").strip()[:60],
             intentos_fallidos=0,
             password_bloqueada=False,
             debe_cambiar_password=True,
@@ -155,6 +157,8 @@ class SocioCreacionService:
             calidadContractual=payload.calidadContractual,
             grado=payload.grado,
             mesesAntiguedad=meses,
+            bancoNombre=nuevo_socio.banco_nombre or "",
+            numeroCuentaBancaria=nuevo_socio.numero_cuenta_bancaria or "",
             claveTemporal=clave_temporal,
             correoEnviado=correo_enviado,
             mensaje=(

@@ -182,6 +182,8 @@ async def _ejecutar_init_db() -> None:
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultimo_cambio_password TIMESTAMPTZ;",
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sueldo_base_clp INTEGER NOT NULL DEFAULT 750000;",
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS grado VARCHAR(40) NOT NULL DEFAULT 'Grado 15';",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS banco_nombre VARCHAR(80) NOT NULL DEFAULT '';",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS numero_cuenta_bancaria VARCHAR(60) NOT NULL DEFAULT '';",
             "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS sueldo_base_registrado INTEGER NOT NULL DEFAULT 750000;",
             "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS sueldo_base_estimado_rrhh INTEGER;",
             "ALTER TABLE IF EXISTS pagos_aportes_mensuales ADD COLUMN IF NOT EXISTS cambio_detectado BOOLEAN NOT NULL DEFAULT FALSE;",

@@ -54,6 +54,8 @@ class User(Base, TimestampMixin):
     meses_antiguedad: Mapped[int] = mapped_column(Integer, default=12)
     sueldo_base_clp: Mapped[int] = mapped_column(Integer, default=750000, server_default="750000")
     grado: Mapped[str] = mapped_column(String(40), default="Grado 15", server_default="Grado 15")
+    banco_nombre: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    numero_cuenta_bancaria: Mapped[str] = mapped_column(String(60), default="", server_default="")
 
     # [ESTUDIANTE INFORMÁTICA] Atributos de seguridad de acceso normalizados en 3FN directamente en la entidad usuarios
     intentos_fallidos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

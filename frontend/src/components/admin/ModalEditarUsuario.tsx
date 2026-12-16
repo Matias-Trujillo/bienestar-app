@@ -19,6 +19,8 @@ export const ModalEditarUsuario: React.FC<ModalEditarUsuarioProps> = ({
   const [isActive, setIsActive] = useState<boolean>(true);
   const [departamento, setDepartamento] = useState('');
   const [mesesAntiguedad, setMesesAntiguedad] = useState<string>('12');
+  const [bancoNombre, setBancoNombre] = useState('');
+  const [numeroCuentaBancaria, setNumeroCuentaBancaria] = useState('');
   const [passwordBloqueada, setPasswordBloqueada] = useState<boolean>(false);
   const [debeCambiarPassword, setDebeCambiarPassword] = useState<boolean>(false);
   const [nuevaPassword, setNuevaPassword] = useState('');
@@ -32,6 +34,8 @@ export const ModalEditarUsuario: React.FC<ModalEditarUsuarioProps> = ({
     setIsActive(usuario.isActive !== false);
     setDepartamento(usuario.departamento || '');
     setMesesAntiguedad(String(usuario.mesesAntiguedad ?? 12));
+    setBancoNombre(usuario.bancoNombre || '');
+    setNumeroCuentaBancaria(usuario.numeroCuentaBancaria || '');
     setPasswordBloqueada(Boolean(usuario.passwordBloqueada));
     setDebeCambiarPassword(
       modoInicial === 'reset_password' ? true : Boolean(usuario.debeCambiarPassword)
@@ -72,6 +76,8 @@ export const ModalEditarUsuario: React.FC<ModalEditarUsuarioProps> = ({
         is_active: isActive,
         departamento,
         meses_antiguedad: Number.isNaN(mesesNum) ? undefined : Math.max(0, mesesNum),
+        banco_nombre: bancoNombre.trim(),
+        numero_cuenta_bancaria: numeroCuentaBancaria.trim(),
         password_bloqueada: nuevaPassword.trim() ? false : passwordBloqueada,
         debe_cambiar_password: nuevaPassword.trim() ? debeCambiarPassword : debeCambiarPassword,
         nueva_password: nuevaPassword.trim() || undefined,
@@ -237,6 +243,34 @@ export const ModalEditarUsuario: React.FC<ModalEditarUsuarioProps> = ({
                 <span className="text-[10px] text-slate-500 mt-0.5 block">
                   ≥ 6 meses habilita reembolsos y bonos
                 </span>
+              </div>
+            </div>
+
+            {/* 2.1 Datos Bancarios para Transferencias */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Banco del Socio
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: BancoEstado, Banco de Chile, BCI, Santander"
+                  value={bancoNombre}
+                  onChange={(e) => setBancoNombre(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  N° de Cuenta Bancaria
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: 0012345678 / CuentaRUT"
+                  value={numeroCuentaBancaria}
+                  onChange={(e) => setNumeroCuentaBancaria(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
               </div>
             </div>
 

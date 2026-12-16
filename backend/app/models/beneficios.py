@@ -89,7 +89,7 @@ class SolicitudBeneficio(Base, TimestampMixin):
     
     metodo_pago: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     numero_cheque: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
-    banco_emisor: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, default="BancoEstado")
+    banco_emisor: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, default="Banco")
     fecha_liquidacion: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     liquidado_por_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("usuarios.id"), nullable=True)
     
@@ -166,7 +166,7 @@ class DetalleNominaMasiva(Base, TimestampMixin):
     
     metodo_pago: Mapped[str] = mapped_column(String(40), default="Transferencia")
     numero_cheque: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
-    banco: Mapped[Optional[str]] = mapped_column(String(100), default="BancoEstado")
+    banco: Mapped[Optional[str]] = mapped_column(String(100), default="Banco")
     estado_pago: Mapped[str] = mapped_column(String(30), default="EMITIDO")
     observacion_pago: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default="")
     

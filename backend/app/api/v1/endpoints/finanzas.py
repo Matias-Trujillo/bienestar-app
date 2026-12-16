@@ -302,7 +302,7 @@ async def get_mi_historial_4pct(
     "/conciliacion/planillas",
     response_model=ConciliacionPlanillaDetalleOut,
     status_code=status.HTTP_201_CREATED,
-    summary="Procesar conciliación mensual RRHH Cód. 47 vs depósito BancoEstado (HU-07)",
+    summary="Procesar conciliación mensual RRHH Cód. 47 vs depósito bancario (HU-07)",
 )
 async def post_conciliacion_planilla(
     payload: ConciliacionPlanillaIn,
@@ -372,7 +372,7 @@ async def get_cheques_en_transito(
 @router.get(
     "/conciliacion/nominas-masivas-pendientes",
     response_model=List[NominaMasivaPendienteOut],
-    summary="Listar nóminas masivas de bonos (Invierno / Navidad) pendientes de conciliación en BancoEstado",
+    summary="Listar nóminas masivas de bonos (Invierno / Navidad) pendientes de conciliación en Bancos",
 )
 async def get_nominas_masivas_pendientes(
     _: User = Depends(
@@ -393,7 +393,7 @@ async def get_nominas_masivas_pendientes(
 @router.post(
     "/conciliacion/cartola-bancoestado",
     response_model=CartolaConciliacionResultOut,
-    summary="Cruzar cartola BancoEstado para conciliar transferencias y lotes masivos en BancoEstado (HU-07)",
+    summary="Cruzar cartola bancaria para conciliar transferencias y lotes masivos en Bancos (HU-07)",
 )
 async def post_cartola_bancoestado(
     payload: CartolaBancoEstadoIn,

@@ -1009,7 +1009,7 @@ async def registrar_pago_reembolso(
 
     pago.metodo_pago = (metodo_pago or "Transferencia").strip()
     pago.numero_cheque_o_transferencia = num_doc
-    pago.banco_emisor = (banco_emisor or "BancoEstado").strip()
+    pago.banco_emisor = (banco_emisor or "Banco").strip()
     pago.fecha_pago = (fecha_pago or date.today().isoformat()).strip()
     pago.hora_proceso = (hora_proceso or datetime.now(timezone.utc).strftime("%H:%M")).strip()
     pago.pagado_por_id = admin_user.id

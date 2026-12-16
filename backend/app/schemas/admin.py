@@ -43,6 +43,8 @@ class CrearUsuarioIn(BaseModel):
     cargas_registradas: int = 0
     sueldo_base_clp: int = 750000
     grado: str = "Grado 15"
+    banco_nombre: str = ""
+    numero_cuenta_bancaria: str = ""
 
 
 class EditarUsuarioIn(BaseModel):
@@ -57,6 +59,8 @@ class EditarUsuarioIn(BaseModel):
     estado_previsional: Optional[str] = None
     sueldo_base_clp: Optional[int] = None
     grado: Optional[str] = None
+    banco_nombre: Optional[str] = None
+    numero_cuenta_bancaria: Optional[str] = None
 
 
 class ParametroUpdateIn(BaseModel):

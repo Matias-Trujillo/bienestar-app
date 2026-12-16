@@ -125,6 +125,8 @@ interface PagoPendienteItem {
   socio_nombre: string;
   socio_email?: string | null;
   departamento: string;
+  banco_socio?: string;
+  numero_cuenta_socio?: string;
   monto_clp: number;
   estado_pago: 'POR_PAGAR' | 'REBOTADO' | string;
   nro_comprobante_banco?: string | null;
@@ -620,8 +622,8 @@ export default function ConciliacionBancariaPanel({
     if (rows.length === 0) {
       rows.push(`${hoy};"TRANSFERENCIA BANCARIA COMPROBANTE TRF-0045123";0045123;32000`);
     }
-    rows.push(`${hoy};"COMISION MANTENCION CUENTA BANCOESTADO";;3500`);
-    descargarCsv(`Plantilla_Cartola_BancoEstado_${hoy}.csv`, [header, ...rows]);
+    rows.push(`${hoy};"COMISION MANTENCION CUENTA BANCARIA";;3500`);
+    descargarCsv(`Plantilla_Cartola_Bancos_${hoy}.csv`, [header, ...rows]);
   };
 
   const handleSubirArchivoCod47 = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -713,7 +715,7 @@ export default function ConciliacionBancariaPanel({
       return;
     }
     if (refBanco.trim().length < 2) {
-      setMensajeError('Ingresa el número de comprobante o referencia del depósito BancoEstado.');
+      setMensajeError('Ingresa el número de comprobante o referencia del depósito bancario.');
       return;
     }
 
@@ -871,7 +873,7 @@ export default function ConciliacionBancariaPanel({
       .filter(Boolean);
 
     if (lineas.length < 2) {
-      setMensajeError('La cartola BancoEstado debe tener encabezado y al menos un movimiento.');
+      setMensajeError('La cartola bancaria debe tener encabezado y al menos un movimiento.');
       return;
     }
 
@@ -935,7 +937,7 @@ export default function ConciliacionBancariaPanel({
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          archivo_nombre: archivoCartolaNombre || 'cartola_bancoestado.csv',
+          archivo_nombre: archivoCartolaNombre || 'cartola_bancos.csv',
           movimientos: movimientosCartola,
         }),
       });
@@ -950,7 +952,7 @@ export default function ConciliacionBancariaPanel({
       setArchivoCartolaNombre('');
       await Promise.all([cargarDatos(), onRefreshFinanzas?.()]);
     } catch (err: unknown) {
-      setMensajeError(err instanceof Error ? err.message : 'No fue posible procesar la cartola BancoEstado.');
+      setMensajeError(err instanceof Error ? err.message : 'No fue posible procesar la cartola bancaria.');
     } finally {
       setProcesandoCartola(false);
     }
@@ -1010,7 +1012,7 @@ export default function ConciliacionBancariaPanel({
               1. Planilla RRHH (Cód. 47 — 4%)
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Cruza los descuentos mensuales de RRHH contra el padrón activo y BancoEstado.
+              Cruza los descuentos mensuales de RRHH contra el padrón activo y el banco.
             </p>
           </div>
         </button>
@@ -1029,7 +1031,7 @@ export default function ConciliacionBancariaPanel({
           <div className="flex-1">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-900">
-                2. Cartola BancoEstado — Lotes y Transf.
+                2. Cartola Bancaria — Lotes y Transf.
               </span>
               {nominasPendientes.length > 0 && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 tabular-nums">
@@ -1038,7 +1040,7 @@ export default function ConciliacionBancariaPanel({
               )}
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Cruce por Cartola para cerrar transferencias y lotes masivos en BancoEstado.
+              Cruce por Cartola para cerrar transferencias y lotes masivos bancarios.
             </p>
           </div>
         </button>
@@ -1136,7 +1138,7 @@ export default function ConciliacionBancariaPanel({
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Monto Depósito BancoEstado (CLP)
+                    Monto Depósito Banco (CLP)
                   </label>
                   <input
                     type="number"
@@ -1150,7 +1152,7 @@ export default function ConciliacionBancariaPanel({
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    N° Comprobante BancoEstado
+                    N° Comprobante Bancario
                   </label>
                   <input
                     type="text"
@@ -1266,7 +1268,7 @@ export default function ConciliacionBancariaPanel({
           <div className="card-modern overflow-hidden">
             <div className="p-5 sm:px-6 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900">
-                Historial de Conciliaciones Mensuales (RRHH vs. BancoEstado)
+                Historial de Conciliaciones Mensuales (RRHH vs. Bancos)
               </h3>
             </div>
             {cargando && conciliaciones.length === 0 ? (
@@ -1282,7 +1284,7 @@ export default function ConciliacionBancariaPanel({
                     <tr className="border-b border-slate-100 bg-slate-50/80 text-slate-600 font-semibold">
                       <th className="py-3 px-4">Folio y Período</th>
                       <th className="py-3 px-4 text-right">RRHH (Cód. 47)</th>
-                      <th className="py-3 px-4 text-right">BancoEstado</th>
+                      <th className="py-3 px-4 text-right">Banco</th>
                       <th className="py-3 px-4">Cruce Socios</th>
                       <th className="py-3 px-4">Estado</th>
                       <th className="py-3 px-4 text-right">Detalle</th>
@@ -1534,7 +1536,7 @@ export default function ConciliacionBancariaPanel({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Subir Cartola BancoEstado (Transferencias y Lotes Masivos)
+                    Subir Cartola Bancaria (Transferencias y Lotes Masivos)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Cruza automáticamente transferencias y lotes masivos de Bono Invierno / Navidad para pasarlos al estado <strong>PAGADO</strong>.
@@ -1555,7 +1557,7 @@ export default function ConciliacionBancariaPanel({
                   <Upload className="h-5 w-5 text-[#166534] shrink-0" />
                   <div>
                     <div className="font-semibold text-slate-800">
-                      {archivoCartolaNombre || 'Seleccionar Cartola BancoEstado (CSV)'}
+                      {archivoCartolaNombre || 'Seleccionar Cartola Bancaria (CSV)'}
                     </div>
                     <div className="text-[11px] text-slate-500">
                       {movimientosCartola.length > 0
@@ -1633,7 +1635,7 @@ export default function ConciliacionBancariaPanel({
                   Nóminas Masivas de Bonos Pendientes de Pago (Invierno / Navidad)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Lotes emitidos desde Beneficios Sociales esperando cruce de pago bancario en Cartola BancoEstado.
+                  Lotes emitidos desde Beneficios Sociales esperando cruce de pago en Cartola Bancaria.
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 tabular-nums">
@@ -1915,7 +1917,7 @@ export default function ConciliacionBancariaPanel({
                     </label>
                     <input
                       type="text"
-                      placeholder="Ej: Nomina-BancoEstado-16-12"
+                      placeholder="Ej: Nomina-Banco-16-12"
                       value={referenciaLotePagos}
                       onChange={(e) => setReferenciaLotePagos(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
@@ -2101,6 +2103,8 @@ export default function ConciliacionBancariaPanel({
                     <tr className="border-b border-slate-100 bg-slate-50/80 text-slate-600 font-semibold">
                       <th className="py-3 px-4">ID / Lote</th>
                       <th className="py-3 px-4">Beneficiario</th>
+                      <th className="py-3 px-4">Banco</th>
+                      <th className="py-3 px-4">N° Cuenta</th>
                       <th className="py-3 px-4">Concepto</th>
                       <th className="py-3 px-4">Fecha Aprob.</th>
                       <th className="py-3 px-4 text-right">Monto</th>
@@ -2126,6 +2130,16 @@ export default function ConciliacionBancariaPanel({
                           <div className="text-[11px] text-slate-500 tabular-nums">
                             {item.socio_rut} • {item.departamento}
                           </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          {item.banco_socio ? (
+                            <span className="font-medium text-slate-800">{item.banco_socio}</span>
+                          ) : (
+                            <span className="text-amber-600 italic">Sin registrar</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-700 tabular-nums">
+                          {item.numero_cuenta_socio || '—'}
                         </td>
                         <td className="py-3 px-4 text-slate-700">
                           <span

@@ -394,7 +394,7 @@ async def ejecutar_nomina_masiva(
 ):
     """
     HU-06: Emite el lote masivo en estado PENDIENTE_PAGO listo para descarga Excel/CSV
-    y posterior conciliación con Cartola BancoEstado en Finanzas.
+    y posterior conciliación con Cartola de Bancos en Finanzas.
     """
     nomina = await BeneficiosService.ejecutar_nomina_masiva(db, user, req)
     codigo = nomina.codigo or f"NOM-{nomina.id:04d}"
@@ -468,7 +468,7 @@ async def descargar_nomina_masiva_excel(
     )
 
 
-@router.get("/nominas/{nomina_id}/plantilla-cartola", summary="Descargar Plantilla de Cartola BancoEstado para conciliar la nómina")
+@router.get("/nominas/{nomina_id}/plantilla-cartola", summary="Descargar Plantilla de Cartola de Bancos para conciliar la nómina")
 async def descargar_plantilla_cartola_nomina(
     nomina_id: int,
     user: User = Depends(require_roles(*ROLES_DIRECTIVA)),
@@ -585,7 +585,7 @@ async def exportar_tesoreria(
                 "RUN": d.rut,
                 "Departamento": d.departamento,
                 "MontoCLP": d.monto,
-                "Banco": d.banco or "BancoEstado",
+                "Banco": d.banco or "Banco",
                 "Concepto": f"{nomina.titulo} ({d.decreto_asociado or nomina.decreto_marco or 'Decreto Municipal'})",
                 "DecretoDigital": d.decreto_digital_url or "",
             })

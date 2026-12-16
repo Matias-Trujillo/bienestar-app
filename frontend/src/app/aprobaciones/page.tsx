@@ -53,7 +53,7 @@ export default function AprobacionesPage() {
   const [solicitudPagar, setSolicitudPagar] = useState<SolicitudReembolso | null>(null);
   const [metodoPago, setMetodoPago] = useState<string>('Transferencia Bancaria');
   const [numeroDocumentoPago, setNumeroDocumentoPago] = useState<string>('');
-  const [bancoEmisorPago, setBancoEmisorPago] = useState<string>('BancoEstado');
+  const [bancoEmisorPago, setBancoEmisorPago] = useState<string>('Banco');
   const [fechaPago, setFechaPago] = useState<string>(new Date().toISOString().split('T')[0]);
   const [horaProceso, setHoraProceso] = useState<string>(
     new Date().toTimeString().slice(0, 5)
@@ -142,7 +142,7 @@ export default function AprobacionesPage() {
         body: JSON.stringify({
           metodo_pago: metodoPago,
           numero_cheque_o_transferencia: numeroDocumentoPago.trim(),
-          banco_emisor: bancoEmisorPago.trim() || 'BancoEstado',
+          banco_emisor: bancoEmisorPago.trim() || 'Banco',
           fecha_pago: fechaPago,
           hora_proceso: horaProceso,
         }),
@@ -387,7 +387,7 @@ export default function AprobacionesPage() {
           setSolicitudPagar(sol);
           setMetodoPago('Transferencia Bancaria');
           setNumeroDocumentoPago('');
-          setBancoEmisorPago('BancoEstado');
+          setBancoEmisorPago('Banco');
           setFechaPago(new Date().toISOString().split('T')[0]);
           setHoraProceso(new Date().toTimeString().slice(0, 5));
         }}
@@ -431,7 +431,7 @@ export default function AprobacionesPage() {
             setSolicitudPagar(sol);
             setMetodoPago('Transferencia Bancaria');
             setNumeroDocumentoPago('');
-            setBancoEmisorPago('BancoEstado');
+            setBancoEmisorPago('Banco');
             setFechaPago(new Date().toISOString().split('T')[0]);
             setHoraProceso(new Date().toTimeString().slice(0, 5));
           }}

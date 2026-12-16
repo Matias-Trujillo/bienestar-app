@@ -37,6 +37,8 @@ export interface User {
   tieneDobleVista?: boolean;
   puedeAccederAdmin?: boolean;
   accesoAnterior?: string | null;
+  bancoNombre?: string;
+  numeroCuentaBancaria?: string;
 }
 
 export type ViewMode = 'admin' | 'socio';
@@ -112,6 +114,8 @@ export interface SimularNominaItem {
   decreto_asociado?: string;
   decreto_digital_url?: string;
   numero_cheque_sugerido?: string;
+  banco_nombre?: string;
+  numero_cuenta_bancaria?: string;
 }
 
 export interface SimularNominaResponse {
@@ -127,6 +131,9 @@ export interface SimularNominaResponse {
   monto_total_requerido: number;
   decreto_marco?: string;
   incluir_directiva?: boolean;
+  saldo_caja_disponible?: number;
+  saldo_proyectado?: number;
+  fondos_suficientes?: boolean;
   items: SimularNominaItem[];
 }
 
