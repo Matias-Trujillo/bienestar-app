@@ -1,263 +1,252 @@
-# 🏥 Comité de Bienestar - Sistema de Gestión Operativa y Financiera
+# Portal Comité de Bienestar - Municipalidad de Peralillo
 
-Sistema web integral de alta disponibilidad para la administración operativa, médica y contable de un **Comité de Bienestar**. Construido bajo principios de **Clean Architecture**, alta cohesión y bajo acoplamiento, separando estrictamente la interfaz de usuario del backend y la persistencia de datos.
+Aplicación web desarrollada para la gestión operativa y financiera del Comité de Bienestar de la Ilustre Municipalidad de Peralillo (Ley N° 19.754), junto con un portal ciudadano de postulación laboral (Ley N° 21.015).
 
----
-
-## 🛠️ 1. Stack Tecnológico
-
-| Capa | Tecnología | Propósito |
-| :--- | :--- | :--- |
-| **Frontend** | **Next.js 14+ (App Router)** | Framework React con Server/Client Components y renderizado optimizado |
-| **Diseño UI** | **Tailwind CSS** | Sistema de diseño responsivo, estético y con identidad corporativa de salud |
-| **Lenguaje Frontend** | **TypeScript** | Tipado estático estricto, interfaces de dominio y robustez en tiempo de compilación |
-| **Backend API** | **Python 3.11 + FastAPI** | Framework asíncrono de alto rendimiento, OpenAPI/Swagger automático y validación de tipos |
-| **Validación Backend** | **Pydantic v2** | Esquemas y validaciones estrictas de datos de entrada/salida |
-| **ORM & Persistencia** | **SQLAlchemy 2.0 + Asyncpg** | Mapeo objeto-relacional asíncrono |
-| **Base de Datos** | **PostgreSQL 15** | Motor relacional robusto con transacciones ACID |
-| **Orquestación** | **Docker & Docker Compose** | Entorno autocontenido y reproducible en desarrollo y producción |
+Permite administrar afiliaciones, cargas familiares, reembolsos médicos, beneficios sociales individuales y masivos, control financiero con pagos bancarios mediante Excel, ofertas laborales y administración de usuarios con auditoría.
 
 ---
 
-## 📁 2. Estructura del Proyecto
+## Módulos principales
 
-```text
-/bienestar-app
-├── /frontend                        # Aplicación Next.js (App Router + Tailwind CSS)
-│   ├── /src
-│   │   ├── /app                     # Rutas y páginas de Next.js (App Router)
-│   │   │   ├── /admin               # Módulo: Panel de Administración
-│   │   │   ├── /afiliacion          # Módulo: Afiliación y Cargas
-│   │   │   ├── /beneficios          # Módulo: Beneficios Sociales
-│   │   │   ├── /finanzas            # Módulo: Control Financiero
-│   │   │   ├── /reembolsos          # Módulo: Reembolsos Médicos
-│   │   │   ├── globals.css          # Directivas de Tailwind y estilos base
-│   │   │   ├── layout.tsx           # Root Layout (integra MainLayout)
-│   │   │   └── page.tsx             # Dashboard Principal ("Hoja Socio")
-│   │   ├── /components              # Componentes UI interactivos y modulares
-│   │   │   ├── DashboardCards.tsx   # Tarjetas de Saldo Anual de Salud y Estado Previsional
-│   │   │   ├── MovementsTable.tsx   # Tabla de Historial con filtros y visor de comprobantes
-│   │   │   └── QuickActions.tsx     # Botones y Modales: "Solicitar Reembolso" y "Postular a Beneficio"
-│   │   ├── /layouts                 # Estructura del portal
-│   │   │   ├── Header.tsx           # Encabezado con perfil de "Socio Activo" y Cerrar Sesión
-│   │   │   ├── MainLayout.tsx       # Ensamblador principal de navegación
-│   │   │   └── Sidebar.tsx          # Menú lateral con los 5 módulos institucionales
-│   │   ├── /lib                     # Utilidades de formateo (CLP, fechas) y cliente API fetch
-│   │   │   ├── api.ts
-│   │   │   └── utils.ts
-│   │   └── /types                   # Definición de tipos e interfaces TypeScript
-│   │       └── index.ts
-│   ├── Dockerfile                   # Imagen Docker para el Frontend
-│   ├── next.config.js               # Configuración de Next.js
-│   ├── package.json                 # Dependencias Node.js
-│   ├── postcss.config.js
-│   ├── tailwind.config.js           # Tema y paleta corporativa
-│   └── tsconfig.json                # Configuración TypeScript
-├── /backend                         # API REST en Python (FastAPI)
-│   ├── /app
-│   │   ├── /api                     # Enrutadores divididos por módulos funcionales
-│   │   │   └── /v1
-│   │   │       ├── /endpoints       # Endpoints: afiliación, reembolsos, beneficios, finanzas, admin
-│   │   │       └── api.py           # Agrupador central de rutas
-│   │   ├── /core                    # Configuración Pydantic Settings, CORS, JWT y seguridad
-│   │   ├── /models                  # Modelos SQLAlchemy ORM y mixins
-│   │   ├── /schemas                 # Esquemas de datos Pydantic
-│   │   └── /services                # Lógica de cálculo y reglas de negocio
-│   ├── Dockerfile                   # Imagen Docker para FastAPI
-│   ├── main.py                      # Punto de entrada de FastAPI
-│   └── requirements.txt             # Dependencias Python
-├── docker-compose.yml               # Orquestador multi-contenedor (Next.js, FastAPI, PostgreSQL)
-├── .gitignore                       # Ignorados para Git
-└── README.md                        # Documentación técnica del proyecto
-```
+- **Acceso y doble vista:** inicio de sesión por RUT o correo, recuperación de contraseña, cambio obligatorio de clave temporal y selector de doble vista (`Vista Usuario` / `Vista Admin`) para miembros de la Directiva.
+- **Afiliación y Cargas:** formulario de incorporación en línea, revisión directiva, alta directa individual, carga masiva de socios y datos bancarios mediante archivo CSV y gestión de cargas familiares.
+- **Reembolsos Médicos:** control de período de carencia (6 meses), cupo anual de salud ($150.000), validación de boletas de hasta 30 días, ingreso por socio y atención presencial asistida.
+- **Beneficios Sociales:** catálogo dinámico calculado sobre Sueldo Base Grado 15, postulación individual, postulación asistida y emisión masiva de Bono de Invierno y Bono de Navidad con simulación previa y control de saldo.
+- **Aprobaciones:** bandeja unificada de solicitudes de reembolsos y beneficios pendientes, aprobados, pagados o rechazados, con restricción de probidad (ningún usuario puede aprobar sus propios trámites).
+- **Control Financiero y Tesorería:** dashboard de caja real, subvenciones municipales en UTM, conciliación mensual de planilla 4% (Código 47), apartado unificado de pagos bancarios mediante Excel (`.xlsx`) con estados `POR_PAGAR`, `PAGADO` y `REBOTADO`, reversión de pagos erróneos y exportación de nómina 4% para RRHH.
+- **Ofertas Laborales (Trabaja con Nosotros):** publicación de vacantes, postulación pública con carga de currículum, consolidación por RUN y consulta de estado.
+- **Administración y Seguridad:** gestión de catálogo de bonos, usuarios, roles, datos bancarios, permisos por rol (Superusuario), bitácora de auditoría en solo lectura y configuración de correo SMTP en línea.
 
 ---
 
-## 🚀 3. Puesta en Marcha con Docker Compose (Recomendado)
+## Tecnologías utilizadas
 
-El proyecto cuenta con un archivo `docker-compose.yml` que levanta los 3 servicios (Frontend, Backend y PostgreSQL) simultáneamente en una red interna dedicada.
+| Componente | Tecnología |
+| :--- | :--- |
+| Frontend | Next.js 14 (App Router), React, TypeScript, Tailwind CSS |
+| Backend | Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.0 (asyncpg) |
+| Base de datos | PostgreSQL 15 |
+| Administración BD | pgAdmin 4 |
+| Contenedores | Docker y Docker Compose |
+| Pruebas | Pytest y pytest-cov |
 
-### Paso 1: Requisitos previos
-*   Instalar [Docker Desktop](https://www.docker.com/products/docker-desktop/) y **abrirlo** (debe estar en ejecución).
-*   Verificar la instalación en una terminal:
+---
+
+## Requisitos previos
+
+Para levantar el proyecto completo solo se necesita:
+
+- [Git](https://git-scm.com/downloads)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) instalado y en ejecución
+
+Opcional (solo si deseas editar código localmente en VS Code sin errores de módulos faltantes o ejecutar el proyecto/pruebas fuera de Docker):
+
+- [Node.js 18 o superior (LTS)](https://nodejs.org/)
+- [Python 3.11](https://www.python.org/downloads/) (en Windows, marcar la opción *Add Python to PATH*)
+
+---
+
+## Cómo levantar el proyecto con Docker (recomendado)
+
+Docker Compose levanta automáticamente los 4 servicios necesarios: base de datos PostgreSQL, backend FastAPI, frontend Next.js y pgAdmin 4.
+
+### 1. Clonar el repositorio
 
 ```bash
-docker --version
-docker compose version
+git clone https://github.com/Matias-Trujillo/bienestar-app.git
+cd bienestar-app
 ```
 
-### Paso 1.1: Dependencias locales para el editor (importante al clonar)
-Docker instala las librerías **dentro de los contenedores**, pero la carpeta `node_modules` y el entorno `venv` **no se suben a GitHub** (están en `.gitignore`). Sin ellos, VS Code mostrará muchos **errores falsos en rojo** (p. ej. `No se encuentra el módulo 'react'`) aunque la app funcione.
+### 2. Construir y levantar los contenedores
 
-Herramientas necesarias en tu PC:
+Asegúrate de tener Docker Desktop abierto y ejecuta en la raíz de `bienestar-app`:
 
-| Herramienta | Versión | Descarga |
-| :--- | :--- | :--- |
-| Git | cualquiera | https://git-scm.com/downloads |
-| Docker Desktop | reciente | https://www.docker.com/products/docker-desktop/ |
-| Node.js (incluye npm) | 18 o superior (LTS) | https://nodejs.org/ |
-| Python | 3.11 | https://www.python.org/downloads/ (marcar *"Add Python to PATH"*) |
-
-Luego, **una sola vez** después de clonar (y cada vez que cambie `package.json` o `requirements.txt`), ejecutar desde la carpeta `bienestar-app`:
-
-**Windows (PowerShell):**
-```powershell
-powershell -ExecutionPolicy Bypass -File .\setup.ps1
-```
-
-**macOS / Linux:**
-```bash
-bash setup.sh
-```
-
-Finalmente recargar VS Code: `Ctrl + Shift + P` → **Developer: Reload Window**.
-
-> 💡 En PowerShell, si `npm` da error de *"ejecución de scripts deshabilitada"*, usa `npm.cmd` o ejecuta una vez: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-
-### Paso 2: Abrir una terminal
-*   **Windows:** Presionar `Win + R`, escribir `powershell` y presionar Enter (o abrir la terminal integrada de VS Code con `Ctrl + ñ`).
-*   **macOS / Linux:** Abrir la aplicación *Terminal*.
-
-### Paso 3: Buscar la carpeta del proyecto
-Si no sabes dónde está la carpeta `bienestar-app`, puedes buscarla:
-
-**Windows (PowerShell):**
-```powershell
-# Buscar la carpeta desde tu carpeta de usuario
-Get-ChildItem -Path $HOME -Directory -Recurse -Filter "bienestar-app" -ErrorAction SilentlyContinue | Select-Object FullName
-```
-
-**macOS / Linux:**
-```bash
-find ~ -type d -name "bienestar-app" 2>/dev/null
-```
-
-El comando mostrará la ruta completa, por ejemplo: `C:\Users\TuUsuario\Desktop\MPeralillo\bienestar-app`.
-
-### Paso 4: Posicionarse en la carpeta `bienestar-app`
-
-**Windows (PowerShell):**
-```powershell
-# Usar la ruta obtenida en el paso anterior (las comillas evitan problemas con espacios)
-cd "C:\Users\TuUsuario\Desktop\MPeralillo\bienestar-app"
-
-# Atajo si está en el Escritorio:
-cd "$HOME\Desktop\MPeralillo\bienestar-app"
-```
-
-**macOS / Linux:**
-```bash
-cd ~/Desktop/MPeralillo/bienestar-app
-```
-
-Comandos útiles para navegar:
-```bash
-pwd          # Muestra la carpeta actual
-ls           # Lista el contenido de la carpeta actual
-cd ..        # Sube un nivel
-cd carpeta   # Entra a una subcarpeta
-```
-
-Verifica que estás en la carpeta correcta: al ejecutar `ls` deben aparecer `docker-compose.yml`, `backend` y `frontend`.
-
-### Paso 5: Construir y levantar los contenedores
 ```bash
 docker compose up --build
 ```
-> La primera vez puede tardar varios minutos mientras se descargan las imágenes e instalan dependencias.
 
-Para ejecutarlo en segundo plano (liberando la terminal):
+La primera vez tardará unos minutos mientras descarga las imágenes e instala las dependencias. Cuando termine, las tablas y las cuentas iniciales se crean automáticamente al iniciar el backend.
+
+Si prefieres dejarlo corriendo en segundo plano y seguir usando la terminal:
+
 ```bash
 docker compose up --build -d
 ```
 
-### Paso 6: Comandos útiles de administración
+### 3. Comandos útiles de Docker
+
 ```bash
-docker compose ps                 # Ver el estado de los contenedores
-docker compose logs -f            # Ver los logs en tiempo real (Ctrl + C para salir)
-docker compose logs -f backend    # Logs de un servicio específico
-docker compose down               # Detener y eliminar los contenedores
-docker compose down -v            # Detener y BORRAR también los datos de la BD
-docker compose up --build         # Reconstruir tras cambios en dependencias
+docker compose ps                  # Ver el estado de los contenedores
+docker compose logs -f             # Ver los logs en tiempo real (Ctrl + C para salir)
+docker compose logs -f backend     # Ver solo los logs del backend
+docker compose down                # Detener los contenedores conservando los datos
+docker compose down -v             # Detener los contenedores y borrar los datos de la base de datos
 ```
 
-> Si se ejecutó sin `-d`, detener los servicios con `Ctrl + C` y luego `docker compose down`.
+### Levantamiento en modo producción (opcional)
 
-### URLs de Acceso:
-*   **Frontend (Next.js):** [http://localhavaost:3000](http://localhost:3000)
-*   **Backend API (FastAPI):** [http://localhost:8000](http://localhost:8000)
-*   **Documentación Interactiva Swagger UI:** [http://localhost:8000/api/v1/docs](http://localhost:8000/api/v1/docs)
-*   **Documentación ReDoc:** [http://localhost:8000/api/v1/redoc](http://localhost:8000/api/v1/redoc)
-*   **PostgreSQL:** `localhost:5432` (Usuario: `bienestar_user`, BD: `bienestar_db`)
+El repositorio incluye un archivo `docker-compose.prod.yml` y una plantilla `.env.production.example` pensados para despliegue productivo:
 
-### 🔐 Credenciales de Prueba (desarrollo)
-Se crean automáticamente al iniciar el backend ([init_db.py](backend/app/db/init_db.py)). Se puede ingresar con el **correo o el RUT**.
-
-| Rol | Nombre | RUT | Correo | Contraseña |
-| :--- | :--- | :--- | :--- | :--- |
-| **Superusuario** | Super Administrador | 11.111.111-1 | superadmin@mperalillo.cl | `Super#2026` |
-| Presidente | María Elena Soto | 12.345.678-9 | msoto@mperalillo.cl | `Presi#2026` |
-| Secretario | Patricia Fuentes R. | 13.456.789-0 | pfuentes@mperalillo.cl | `Secre#2026` |
-| Tesorero | Roberto Morales P. | 14.982.112-4 | rmorales@mperalillo.cl | `Teso#2026` |
-| Admin / Directiva | Jorge Contreras L. | 16.234.567-8 | jcontreras@mperalillo.cl | `Admin#2026` |
-| Revisor / Auditor | Andrea Ibarra V. | 17.345.678-K | aibarra@mperalillo.cl | `Audit#2026` |
-| Socio | Carlos Valenzuela M. | 15.489.123-K | cvalenzuela@mperalillo.cl | `Socio#2026` |
-
-> ⚠️ Cambiar estas contraseñas y el `SECRET_KEY` antes de pasar a producción.
+```bash
+cp .env.production.example .env.production
+# Editar .env.production con claves seguras antes de iniciar
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
 
 ---
 
-## 💻 4. Ejecución en Entorno Local (Sin Docker)
+## URLs de acceso local
 
-### Backend (FastAPI):
+Una vez levantados los contenedores, el sistema queda disponible en:
+
+- **Portal Web (Frontend):** http://localhost:3000
+- **API Backend (FastAPI):** http://localhost:8000
+- **Documentación API (Swagger):** http://localhost:8000/api/v1/docs
+- **Documentación API (ReDoc):** http://localhost:8000/api/v1/redoc
+- **pgAdmin 4 (Base de datos):** http://localhost:8080
+- **PostgreSQL directo:** `localhost:5432` (usuario `bienestar_user`, base de datos `bienestar_db`)
+
+---
+
+## Cuentas iniciales de prueba
+
+Al iniciar el backend por primera vez (`backend/app/db/init_db.py`), el sistema crea automáticamente estas cuentas. Se puede iniciar sesión con el correo o con el RUT.
+
+| Rol | Nombre | RUT | Correo | Contraseña |
+| :--- | :--- | :--- | :--- | :--- |
+| Superusuario | Super Administrador | 11.111.111-1 | superadmin@mperalillo.cl | `Super#2026` |
+| Presidente | María Elena Soto | 12.345.678-5 | msoto@mperalillo.cl | `Presi#2026` |
+| Secretario | Patricia Fuentes R. | 13.456.789-9 | pfuentes@mperalillo.cl | `Secre#2026` |
+| Tesorero | Roberto Morales P. | 14.982.112-0 | rmorales@mperalillo.cl | `Teso#2026` |
+| Admin / Directiva | Jorge Contreras L. | 16.234.567-2 | jcontreras@mperalillo.cl | `Admin#2026` |
+| Auditor | Andrea Ibarra V. | 17.345.678-6 | aibarra@mperalillo.cl | `Audit#2026` |
+| Socio | Carlos Valenzuela M. | 15.489.123-4 | cvalenzuela@mperalillo.cl | `Socio#2026` |
+
+Para acceder a pgAdmin 4 en `http://localhost:8080`, las credenciales por defecto en desarrollo son `superadmin@mperalillo.cl` y `Super#2026`.
+
+Importante: antes de pasar a un entorno productivo real, cambia estas contraseñas y reemplaza el valor de `SECRET_KEY`.
+
+---
+
+## Configuración del correo electrónico (SMTP)
+
+No es necesario editar código ni archivos internos para activar el envío real de correos. Una vez levantado el proyecto:
+
+1. Inicia sesión como Superusuario (o un rol con permiso de administración) y entra a **Administración -> Parámetros Base**.
+2. En la sección **Configuración de Casilla Emisora del Sistema (SMTP)**, ingresa el correo emisor (por ejemplo, una cuenta Gmail o un correo institucional).
+3. Si usas Gmail, debes activar la verificación en 2 pasos en tu cuenta Google, generar una **Contraseña de Aplicación de 16 letras** (hay un acceso directo en el mismo panel) y pegarla en el campo de contraseña SMTP.
+4. Verifica servidor y puerto (en Gmail: `smtp.gmail.com` y puerto `587`), escribe tu correo en el campo de prueba y presiona **Guardar Todo y Enviar Correo de Prueba Ahora**.
+
+La configuración queda guardada en la base de datos y comienza a funcionar de inmediato.
+
+---
+
+## Preparar dependencias locales para el editor (VS Code)
+
+Como `node_modules` y el entorno virtual `venv` no se suben al repositorio, VS Code puede marcar imports en rojo aunque el proyecto funcione bien en Docker. Para instalar las dependencias localmente una sola vez desde `bienestar-app`:
+
+En Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+En macOS / Linux:
+
 ```bash
-cd bienestar-app/backend
+bash setup.sh
+```
 
-# Crear entorno virtual
+Luego recarga la ventana de VS Code (`Ctrl + Shift + P` -> `Developer: Reload Window`).
+
+---
+
+## Ejecución local sin Docker (desarrollo manual)
+
+Si prefieres ejecutar el backend y el frontend directamente en tu equipo (requiere tener PostgreSQL corriendo en `localhost:5432`):
+
+### Backend
+
+```bash
+cd backend
 python -m venv venv
-# Activar entorno (Windows PowerShell):
-.\venv\Scripts\Activate.ps1
-# Activar entorno (Linux/macOS):
-# source venv/bin/activate
+```
 
-# Instalar dependencias
-pip install -r requirements.txt
+Activar entorno virtual:
 
-# Ejecutar servidor FastAPI en desarrollo
+- Windows (PowerShell): `.\venv\Scripts\Activate.ps1`
+- macOS / Linux: `source venv/bin/activate`
+
+Instalar dependencias y levantar servidor:
+
+```bash
+python -m pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
 
-### Frontend (Next.js):
+### Frontend
+
 ```bash
-cd bienestar-app/frontend
-
-# Instalar dependencias de Node.js
+cd frontend
 npm install
-
-# Iniciar servidor de desarrollo
 npm run dev
 ```
 
 ---
 
-## ✨ 5. Características del Dashboard Implementado
+## Pruebas unitarias y cobertura
 
-1.  **Sidebar de 5 Módulos:** Enlaces directos a:
-    *   *Afiliación y Cargas*
-    *   *Reembolsos Médicos*
-    *   *Beneficios Sociales*
-    *   *Control Financiero*
-    *   *Administración*
-2.  **Header Institucional:** Indicador de estado del usuario (*"Socio Activo"* con distintivo verde), RUT, notificaciones y botón interactivo para **Cerrar Sesión**.
-3.  **Tarjetas de Resumen (Cards):**
-    *   **Saldo Anual de Salud Disponible:** Formateado en pesos chilenos (`$150.000` de `$250.000` tope), con barra de progreso visual de saldo restante y gasto acumulado.
-    *   **Estado Previsional:** Estado `"Al día"` con sello de habilitación y última cotización procesada por descuento de planilla.
-    *   **Cargas Familiares Vigentes:** Resumen del grupo familiar cubierto por el beneficio.
-4.  **Botones de Acción Rápida:**
-    *   `Solicitar Reembolso`: Despliega un modal interactivo para ingresar tipo de prestación (Farmacia, Consulta, Dental), monto y adjuntar boletas.
-    *   `Postular a Beneficio`: Despliega un modal para seleccionar el beneficio institucional (Bono Vacaciones, Escolaridad, Natalidad) y fundamentar la solicitud.
-5.  **Tabla de Últimos Movimientos:**
-    *   Buscador en tiempo real por ID o concepto.
-    *   Filtros dinámicos por estado (*Aprobado, Pagado, En Revisión*).
-    *   Formateo de moneda local (`$32.500`, `$80.000`).
-    *   Botón de comprobante digital que permite visualizar los detalles de la transacción y simular la descarga del PDF.
+El backend cuenta con pruebas automatizadas en `backend/tests/` que se ejecutan en memoria (SQLite async), por lo que no requieren levantar PostgreSQL ni Docker.
+
+Desde la carpeta `backend`:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip install pytest pytest-asyncio pytest-cov httpx aiosqlite
+python -m pytest tests/ --cov=app --cov-report=term-missing
+```
+
+Al finalizar se muestra el resultado de todas las pruebas y el porcentaje de cobertura por archivo.
+
+---
+
+## Estructura del proyecto
+
+```text
+bienestar-app/
+├── backend/
+│   ├── app/
+│   │   ├── api/v1/endpoints/     # Endpoints REST por módulo
+│   │   ├── core/                 # Configuración, JWT, seguridad e interfaces
+│   │   ├── db/                   # Sesión async e inicialización (init_db.py)
+│   │   ├── models/               # Modelos SQLAlchemy ORM
+│   │   ├── schemas/              # Esquemas Pydantic
+│   │   └── services/             # Reglas de negocio, correos y finanzas
+│   ├── tests/                    # Pruebas unitarias y de integración (pytest)
+│   ├── Dockerfile
+│   ├── Dockerfile.prod
+│   ├── main.py
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── app/                  # Rutas: /, login, afiliacion, reembolsos,
+│   │   │                         # beneficios, aprobaciones, finanzas,
+│   │   │                         # ofertas, talento y admin
+│   │   ├── components/           # Componentes organizados por módulo
+│   │   ├── context/              # Contexto de autenticación y doble vista
+│   │   ├── layouts/              # Sidebar, Header, BottomNav y MainLayout
+│   │   ├── lib/                  # Cliente API y utilidades de formato
+│   │   └── types/                # Tipos TypeScript
+│   ├── Dockerfile
+│   ├── Dockerfile.prod
+│   └── package.json
+├── deploy/                       # Configuración de servidores pgAdmin y despliegue
+├── docs/                         # Documentación complementaria
+├── scripts/                      # Scripts auxiliares
+├── .env.production.example       # Plantilla de variables para producción
+├── docker-compose.yml            # Entorno local/desarrollo con Docker
+├── docker-compose.prod.yml       # Entorno productivo con Docker
+├── setup.ps1                     # Instalador de dependencias locales (Windows)
+├── setup.sh                      # Instalador de dependencias locales (Linux/macOS)
+└── README.md
+```
