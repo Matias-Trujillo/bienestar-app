@@ -1,6 +1,6 @@
 """Almacenamiento y consulta en memoria del buzón institucional interno (SRP).
 
-[ESTUDIANTE INFORMÁTICA] Módulo separado por Principio de Responsabilidad Única (SRP).
+Módulo separado por Principio de Responsabilidad Única (SRP).
 Implementa `EmailBuzonProtocol` sin conocer detalles de red SMTP ni plantillas HTML.
 """
 from typing import Any, Dict, List, Optional

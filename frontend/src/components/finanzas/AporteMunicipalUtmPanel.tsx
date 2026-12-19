@@ -1,5 +1,7 @@
 'use client';
 
+// Panel HU-08: registro, cálculo automático (socios 31-dic x 4 x UTM) y anulación de subvenciones municipales.
+
 import React, { useEffect, useMemo, useState } from 'react';
 import { fetchFromApi } from '@/lib/api';
 import {

@@ -1,3 +1,4 @@
+// Tipos TypeScript compartidos y funciones de formateo CLP para los componentes de Control Financiero.
 export interface Padron31Dic {
   anio_fiscal: number;
   fecha_corte: string;

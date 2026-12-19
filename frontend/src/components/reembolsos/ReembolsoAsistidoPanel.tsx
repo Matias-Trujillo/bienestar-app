@@ -42,7 +42,7 @@ interface SocioAsistenciaItem {
 
 const MAX_DESC_CHARS = 500;
 
-// [ESTUDIANTE INFORMÁTICA] Módulo exclusivo de Vista Admin para asistir presencialmente a un socio en el ingreso de su reembolso médico (SRP).
+// Módulo exclusivo de Vista Admin para asistir presencialmente a un socio en el ingreso de su reembolso médico (SRP).
 export const ReembolsoAsistidoPanel: React.FC = () => {
   const { user, token, setViewMode, tieneDobleVista } = useAuth();
 

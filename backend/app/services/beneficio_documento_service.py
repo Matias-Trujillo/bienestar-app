@@ -1,6 +1,6 @@
 """Servicio dedicado de respaldo documental para Beneficios Sociales (SRP + Seguridad + Auditoría).
 
-[ESTUDIANTE INFORMÁTICA] Separa el almacenamiento físico, validación de formatos/peso,
+Separa el almacenamiento físico, validación de formatos/peso,
 control de permisos (titular vs. directiva), persistencia en PostgreSQL (`solicitudes_beneficio`)
 y registro en bitácora forense (`audit_logs`) fuera del controlador HTTP `endpoints/beneficios.py`.
 """

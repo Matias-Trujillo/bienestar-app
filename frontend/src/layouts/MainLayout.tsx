@@ -13,10 +13,10 @@ interface MainLayoutProps {
   children: React.ReactNode;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Rutas públicas del portal que se renderizan a pantalla completa sin menú lateral.
+// Rutas públicas del portal que se renderizan a pantalla completa sin menú lateral.
 const PUBLIC_ROUTES = ['/login', '/afiliacion/solicitud', '/talento/perfil'];
 
-// [ESTUDIANTE INFORMÁTICA] Pantalla de carga moderna y centrada durante la verificación inicial del token JWT.
+// Pantalla de carga moderna y centrada durante la verificación inicial del token JWT.
 const LoadingPortalState: React.FC = () => (
   <div className="min-h-screen bg-gradient-to-br from-[#091e32] via-[#0c2b45] to-[#113628] flex items-center justify-center p-4">
     <div className="flex items-center gap-3.5 px-6 py-4 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 shadow-xl">
@@ -28,7 +28,7 @@ const LoadingPortalState: React.FC = () => (
   </div>
 );
 
-// [ESTUDIANTE INFORMÁTICA] Layout maestro con prevención estricta de desbordamiento horizontal (min-w-0 y overflow-x-hidden).
+// Layout maestro con prevención estricta de desbordamiento horizontal (min-w-0 y overflow-x-hidden).
 export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const pathname = usePathname();
@@ -54,7 +54,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
       <div className="flex-1 flex flex-col min-w-0 lg:pl-[268px] transition-all pb-16 lg:pb-0">
         <Header onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
-        {/* [ESTUDIANTE INFORMÁTICA] pb-20 en móvil para evitar que la barra inferior flotante BottomNav tape el contenido */}
+        {/* pb-20 en móvil para evitar que la barra inferior flotante BottomNav tape el contenido */}
         <main className="flex-1 p-3.5 sm:p-6 lg:p-8 max-w-[1380px] w-full mx-auto min-w-0 pb-24 sm:pb-8 lg:pb-8">
           {children}
         </main>

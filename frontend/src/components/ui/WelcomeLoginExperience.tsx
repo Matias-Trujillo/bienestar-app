@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 
-// [ESTUDIANTE INFORMÁTICA] Calcula el saludo horario institucional según la hora local del funcionario.
+// Calcula el saludo horario institucional según la hora local del funcionario.
 function getGreetingByHour(): string {
   const hour = new Date().getHours();
   if (hour >= 5 && hour < 12) return 'Buenos días';
@@ -11,7 +11,7 @@ function getGreetingByHour(): string {
   return 'Buenas noches';
 }
 
-// [ESTUDIANTE INFORMÁTICA] Obtiene las iniciales del socio o directivo para su identificador de sesión.
+// Obtiene las iniciales del socio o directivo para su identificador de sesión.
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
   if (parts.length === 0) return 'U';
@@ -19,7 +19,7 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-// [ESTUDIANTE INFORMÁTICA] Tarjeta de bienvenida post-login moderna y elegante (1.6s), descartable al instante con un clic.
+// Tarjeta de bienvenida post-login moderna y elegante (1.6s), descartable al instante con un clic.
 export const WelcomeLoginExperience: React.FC = () => {
   const { user, justLoggedIn, dismissWelcome } = useAuth();
   const [isExiting, setIsExiting] = useState(false);

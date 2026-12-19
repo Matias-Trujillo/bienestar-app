@@ -1,5 +1,7 @@
 'use client';
 
+// Tarjetas de métricas rápidas de reembolsos médicos (en revisión, aprobados, pagados y rechazados).
+
 import React from 'react';
 import { formatCurrency } from '@/lib/utils';
 import { SolicitudReembolso } from '@/types';
@@ -8,7 +10,7 @@ interface AprobacionesStatsCardsProps {
   solicitudes: SolicitudReembolso[];
 }
 
-// [ESTUDIANTE INFORMÁTICA] Tarjetas analíticas modernas de la bandeja directiva con badges vectoriales suaves.
+// Tarjetas analíticas modernas de la bandeja directiva con badges vectoriales suaves.
 export const AprobacionesStatsCards: React.FC<AprobacionesStatsCardsProps> = ({ solicitudes }) => {
   const pendientes = solicitudes.filter((s) => s.estado === 'en_revision');
   const aprobadas = solicitudes.filter((s) => s.estado === 'aprobado' || s.estado === 'pagado');

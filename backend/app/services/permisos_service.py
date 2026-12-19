@@ -1,6 +1,6 @@
 """Servicio de dominio (SRP + DIP) para permisos dinámicos de acceso a Administración por rol.
 
-[ESTUDIANTE INFORMÁTICA] Garantiza que:
+Garantiza que:
 1. El rol SUPERUSUARIO siempre tiene acceso a Administración por defecto e inmutable.
 2. El resto de los roles inician sin permiso (`False`) hasta que el Superusuario los habilite.
 3. Toda habilitación o revocación persiste en PostgreSQL y queda registrada en `audit_logs`.

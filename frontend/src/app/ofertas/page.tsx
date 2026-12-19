@@ -1,5 +1,7 @@
 'use client';
 
+// Portal de Ofertas Laborales municipales para consulta y postulación de vecinos.
+
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Briefcase, ShieldAlert } from 'lucide-react';

@@ -186,6 +186,8 @@ export default function BeneficiosPage() {
   }, [token, esDirectivaOAdmin, viewMode]);
 
   // Handlers de formularios
+  // Se ejecuta al presionar "Enviar Postulación a Evaluación": crea la solicitud vía POST /beneficios/postular,
+  // sube el archivo adjunto con subirArchivoApi y notifica al menú lateral para actualizar el badge de pendientes.
   const handlePostular = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!modalPostularBono) return;
@@ -249,6 +251,8 @@ export default function BeneficiosPage() {
     }
   };
 
+  // Se ejecuta al confirmar el modal de Asignación Directa de Vacaciones: valida el Decreto adjunto,
+  // llama a POST /beneficios/asignacion-directa-vacaciones y luego sube el archivo digitalizado.
   const handleAsignacionDirecta = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -299,6 +303,7 @@ export default function BeneficiosPage() {
     }
   };
 
+  // Conecta el modal de validación directiva con PATCH /beneficios/solicitudes/{id}/validar (APROBAR, RECHAZAR o LIQUIDAR).
   const handleValidarSolicitud = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!modalValidarSolicitud) return;

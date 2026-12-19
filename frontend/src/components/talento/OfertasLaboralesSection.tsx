@@ -1,5 +1,7 @@
 'use client';
 
+// Listado público de ofertas laborales vigentes con acceso directo a la postulación.
+
 import React, { useEffect, useState } from 'react';
 import { Briefcase, Calendar, Clock, HeartHandshake, MapPin, Users } from 'lucide-react';
 import { fetchFromApi } from '@/lib/api';

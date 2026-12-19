@@ -1,3 +1,4 @@
+// Tarjetas de saldo anual de salud ($150.000), monto utilizado y estado de carencia del socio.
 import React from 'react';
 import { ResumenSaludSocio, SolicitudReembolso } from '@/types';
 import { formatCurrency } from '@/lib/utils';
@@ -7,7 +8,7 @@ interface ResumenSaludCardsProps {
   solicitudes: SolicitudReembolso[];
 }
 
-// [ESTUDIANTE INFORMÁTICA] Determina el año calendario de imputación contable de una solicitud médica.
+// Determina el año calendario de imputación contable de una solicitud médica.
 export function obtenerAnioSolicitud(s: SolicitudReembolso): number {
   if (s.anio_imputacion) return s.anio_imputacion;
   if (s.created_at) {
@@ -30,7 +31,7 @@ interface SubBucketItem {
   iconPath: string;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Tarjetas modernas de salud con iconos vectoriales suaves, barra de progreso y cero desborde.
+// Tarjetas modernas de salud con iconos vectoriales suaves, barra de progreso y cero desborde.
 export const ResumenSaludCards: React.FC<ResumenSaludCardsProps> = ({ resumen, solicitudes }) => {
   const anioActual = resumen.anio_calendario || new Date().getFullYear();
   const topeAnual = resumen.saldo_salud_total_anual || 150000;

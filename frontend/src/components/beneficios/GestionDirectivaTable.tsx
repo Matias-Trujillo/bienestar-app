@@ -1,5 +1,7 @@
 'use client';
 
+// Tabla directiva de solicitudes individuales de beneficios para validación y liquidación.
+
 import React from 'react';
 import Link from 'next/link';
 import { Lock, Check, AlertTriangle } from 'lucide-react';

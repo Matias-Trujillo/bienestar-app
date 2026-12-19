@@ -1,5 +1,7 @@
 'use client';
 
+// Barra de navegación inferior para dispositivos móviles.
+
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -16,7 +18,7 @@ interface MobileNavEntry {
   iconPath: string;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Accesos móviles inferiores diferenciados para Vista Usuario y Vista Admin.
+// Accesos móviles inferiores diferenciados para Vista Usuario y Vista Admin.
 const MOBILE_ITEMS_SOCIO: MobileNavEntry[] = [
   {
     name: 'Inicio',
@@ -63,7 +65,7 @@ const MOBILE_ITEMS_ADMIN: MobileNavEntry[] = [
   },
 ];
 
-// [ESTUDIANTE INFORMÁTICA] Barra inferior móvil con efecto cristal y feedback táctil moderno.
+// Barra inferior móvil con efecto cristal y feedback táctil moderno.
 export const BottomNav: React.FC<BottomNavProps> = ({ onOpenSidebar, pendientesCount }) => {
   const pathname = usePathname();
   const { isAdminView } = useAuth();

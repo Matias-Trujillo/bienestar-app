@@ -1,5 +1,7 @@
 'use client';
 
+// Modal de confirmación para aprobar o rechazar un reembolso médico con motivo obligatorio.
+
 import React from 'react';
 import { formatCurrency } from '@/lib/utils';
 import { SolicitudReembolso } from '@/types';
@@ -18,7 +20,7 @@ interface ModalResolucionReembolsoProps {
   procesando: boolean;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Modales de resolución: confirmación de aprobación y rechazo con justificación obligatoria.
+// Modales de resolución: confirmación de aprobación y rechazo con justificación obligatoria.
 export const ModalResolucionReembolso: React.FC<ModalResolucionReembolsoProps> = ({
   solicitudAprobar,
   setSolicitudAprobar,

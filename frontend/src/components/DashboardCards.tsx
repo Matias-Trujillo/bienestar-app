@@ -1,5 +1,7 @@
 'use client';
 
+// Tarjetas resumen del socio: saldo anual de salud ($150.000), estado de cuotas y cargas vigentes.
+
 import React from 'react';
 import Link from 'next/link';
 import { formatCurrency } from '../lib/utils';
@@ -19,7 +21,7 @@ interface PrimaryHealthPanelProps {
   porcentajeDisponible: number;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Tarjeta principal del Saldo Anual de Salud con barra de progreso suave y desglose financiero.
+// Tarjeta principal del Saldo Anual de Salud con barra de progreso suave y desglose financiero.
 const PrimaryHealthPanel: React.FC<PrimaryHealthPanelProps> = ({
   anioActual,
   dispReal,
@@ -96,7 +98,7 @@ const PrimaryHealthPanel: React.FC<PrimaryHealthPanelProps> = ({
   </div>
 );
 
-// [ESTUDIANTE INFORMÁTICA] Grilla moderna (7 + 5 columnas) con elevación suave y cero desbordamientos.
+// Grilla moderna (7 + 5 columnas) con elevación suave y cero desbordamientos.
 export const DashboardCards: React.FC<DashboardCardsProps> = ({
   saldoDisponible = 150000,
   saldoTotal = 150000,

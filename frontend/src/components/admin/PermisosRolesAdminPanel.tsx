@@ -1,5 +1,7 @@
 'use client';
 
+// Matriz de permisos dinámicos por rol sobre las secciones del módulo de administración.
+
 import React, { useState } from 'react';
 import { Lock, ShieldCheck, ShieldOff } from 'lucide-react';
 import { PermisoRolAdminItem } from '@/types';
@@ -34,7 +36,7 @@ function formatFecha(iso?: string | null): string {
   }).format(dt);
 }
 
-// [ESTUDIANTE INFORMÁTICA] Panel SRP exclusivo del Superusuario para habilitar o revocar el acceso a Administración por rol.
+// Panel SRP exclusivo del Superusuario para habilitar o revocar el acceso a Administración por rol.
 export const PermisosRolesAdminPanel: React.FC<PermisosRolesAdminPanelProps> = ({
   permisos,
   loading,

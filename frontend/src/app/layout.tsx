@@ -1,10 +1,11 @@
+// Layout raíz de la aplicación: carga fuentes, contexto de autenticación y estructura principal.
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { MainLayout } from '@/layouts/MainLayout';
 
-// [ESTUDIANTE INFORMÁTICA] Fuente tipográfica única (Inter) para unificar el formato de textos, títulos y cifras en todo el sistema
+// Fuente tipográfica única (Inter) para unificar el formato de textos, títulos y cifras en todo el sistema
 const inter = Inter({
   subsets: ['latin'],
   display: 'swap',

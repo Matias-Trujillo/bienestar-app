@@ -1,5 +1,7 @@
 'use client';
 
+// Página de inicio (Hoja de Socio): muestra saldo de salud, accesos rápidos y movimientos reales.
+
 import React from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { DashboardCards } from '@/components/DashboardCards';
@@ -9,7 +11,7 @@ import { AdminOverviewDashboard } from '@/components/admin/AdminOverviewDashboar
 import { MiCartola4PctCard } from '@/components/finanzas/HistorialCuotas4PctModal';
 import { KpiMetricItem } from '@/types';
 
-// [ESTUDIANTE INFORMÁTICA] Construye los 4 metadatos de filiación del funcionario para la cabecera ejecutiva.
+// Construye los 4 metadatos de filiación del funcionario para la cabecera ejecutiva.
 function buildFiliacionMetrics(
   rut?: string,
   departamento?: string,
@@ -24,7 +26,7 @@ function buildFiliacionMetrics(
   ];
 }
 
-// [ESTUDIANTE INFORMÁTICA] Portada principal dual: Resumen General Ejecutivo en Vista Admin y Hoja de Socio en Vista Usuario.
+// Portada principal dual: Resumen General Ejecutivo en Vista Admin y Hoja de Socio en Vista Usuario.
 export default function DashboardPage() {
   const { user, token, isAdminView } = useAuth();
 

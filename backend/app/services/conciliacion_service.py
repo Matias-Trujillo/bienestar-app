@@ -994,7 +994,7 @@ class ConciliacionService:
         )
         pendientes = (await db.execute(stmt)).all()
 
-        # Mapa por (numero_cheque_normalizado, monto_reembolso)
+        # Mapa clave (numero_cheque_normalizado, monto_exacto) para cruzar en O(1) contra cada cargo de la cartola BancoEstado
         mapa_pendientes = {}
         for pago, sol, socio in pendientes:
             num_norm = _normalizar_numero_cheque(pago.numero_cheque_o_transferencia)

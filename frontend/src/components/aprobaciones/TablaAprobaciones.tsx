@@ -1,5 +1,7 @@
 'use client';
 
+// Tabla operativa de reembolsos médicos con visor de comprobante y acciones de resolución.
+
 import React from 'react';
 import { Lock } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -17,7 +19,7 @@ interface TablaAprobacionesProps {
   onIniciarRechazar: (sol: SolicitudReembolso) => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Renderiza la tabla de reembolsos en estilo Data-Dense con bordes definidos y acciones rápidas.
+// Renderiza la tabla de reembolsos en estilo Data-Dense con bordes definidos y acciones rápidas.
 export const TablaAprobaciones: React.FC<TablaAprobacionesProps> = ({
   solicitudes,
   cargando,

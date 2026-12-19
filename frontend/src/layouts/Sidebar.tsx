@@ -21,7 +21,7 @@ export interface NavItem {
 
 const ROLES_DIRECTIVA = ['presidente', 'secretario', 'tesorero', 'admin', 'auditor', 'superusuario'];
 
-// [ESTUDIANTE INFORMÁTICA] Catálogo de navegación principal con iconos SVG vectoriales nítidos.
+// Catálogo de navegación principal con iconos SVG vectoriales nítidos.
 export const navigationItems: NavItem[] = [
   {
     name: 'Hoja de Socio',
@@ -103,7 +103,7 @@ export const navigationItems: NavItem[] = [
   },
 ];
 
-// [ESTUDIANTE INFORMÁTICA] Calcula el estilo de píldora y el conteo en tiempo real al costado de cada módulo en la barra lateral.
+// Calcula el estilo de píldora y el conteo en tiempo real al costado de cada módulo en la barra lateral.
 function resolveSidebarBadge(
   item: NavItem,
   isActive: boolean,
@@ -176,7 +176,7 @@ function resolveSidebarBadge(
   return { text: item.badge, className: baseClass };
 }
 
-// [ESTUDIANTE INFORMÁTICA] Encabezado del Sidebar con logo institucional y filete superior de Peralillo.
+// Encabezado del Sidebar con logo institucional y filete superior de Peralillo.
 const SidebarBrandHeader: React.FC<{ onClose: () => void }> = ({ onClose }) => (
   <div className="relative">
     <div className="h-1 w-full bg-gradient-to-r from-[#006799] via-[#78a200] via-[#cfa145] to-[#d94e28]" />
@@ -211,7 +211,7 @@ const SidebarBrandHeader: React.FC<{ onClose: () => void }> = ({ onClose }) => (
   </div>
 );
 
-// [ESTUDIANTE INFORMÁTICA] Sidebar moderno con contadores en tiempo real por módulo y sincronización multiventana.
+// Sidebar moderno con contadores en tiempo real por módulo y sincronización multiventana.
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const pathname = usePathname();
   const { user, token, isAdminView, viewMode } = useAuth();

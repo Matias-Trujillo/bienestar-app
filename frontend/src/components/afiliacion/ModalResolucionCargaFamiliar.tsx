@@ -1,5 +1,7 @@
 'use client';
 
+// Modal para aprobar o rechazar la acreditación de una carga familiar.
+
 import React from 'react';
 import { CertificadoVisorData, SolicitudCargaItem } from './types';
 

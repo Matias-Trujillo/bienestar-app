@@ -1,5 +1,7 @@
 'use client';
 
+// Componente reutilizable para subir respaldos PDF o imagen (máx. 10 MB) con arrastrar y soltar.
+
 import React, { useId, useRef, useState } from 'react';
 import { CheckCircle2, FileText, Trash2, UploadCloud } from 'lucide-react';
 
@@ -20,7 +22,7 @@ function formatearTamano(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Componente reutilizable (SRP) para adjuntar respaldos de beneficios abriendo el explorador de archivos nativo o arrastrando el archivo.
+// Componente reutilizable (SRP) para adjuntar respaldos de beneficios abriendo el explorador de archivos nativo o arrastrando el archivo.
 export const DocumentoBeneficioUpload: React.FC<DocumentoBeneficioUploadProps> = ({
   titulo,
   archivo,

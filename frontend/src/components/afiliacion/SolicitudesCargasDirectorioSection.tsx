@@ -1,5 +1,7 @@
 'use client';
 
+// Bandeja directiva con solicitudes de nuevas cargas familiares pendientes de revisión.
+
 import React from 'react';
 import { Lock } from 'lucide-react';
 import { SolicitudCargaItem } from './types';

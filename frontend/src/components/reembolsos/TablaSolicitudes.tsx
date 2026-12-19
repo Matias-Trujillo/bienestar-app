@@ -3,7 +3,7 @@ import { SolicitudReembolso, EstadoReembolso, TipoPrestacion, TIPO_PRESTACION_LA
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { obtenerAnioSolicitud } from './ResumenSaludCards';
 
-    // [ESTUDIANTE INFORMÁTICA] Mapea el estado del reembolso a su píldora de estado moderna (flujo profesional de 5 etapas).
+    // Mapea el estado del reembolso a su píldora de estado moderna (flujo profesional de 5 etapas).
     export function getEstadoBadge(
       estado: EstadoReembolso,
       opts ?: { recepcionConforme?: boolean; metodoPago?: string }
@@ -32,7 +32,7 @@ import { obtenerAnioSolicitud } from './ResumenSaludCards';
   return map[estado] || map.borrador;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Retorna la sigla técnica de prestación para badges limpios.
+// Retorna la sigla técnica de prestación para badges limpios.
 export function getTipoPrestacionIcon(tipo: TipoPrestacion): string {
   const codes: Record<TipoPrestacion, string> = {
     farmacia: 'FAR',
@@ -72,7 +72,7 @@ interface HeaderFiltrosProps {
   setFiltroEstado: (e: string) => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Barra de filtrado adaptable (flex-wrap) que evita desbordamientos en laptops y tablets.
+// Barra de filtrado adaptable (flex-wrap) que evita desbordamientos en laptops y tablets.
 const TablaSolicitudesToolbar: React.FC<HeaderFiltrosProps> = ({
   anioActual,
   aniosDisponibles,
@@ -139,7 +139,7 @@ const TablaSolicitudesToolbar: React.FC<HeaderFiltrosProps> = ({
   </div>
 );
 
-// [ESTUDIANTE INFORMÁTICA] Tabla de solicitudes de reembolso con superficie moderna (card-modern) y botones estilizados.
+// Tabla de solicitudes de reembolso con superficie moderna (card-modern) y botones estilizados.
 export const TablaSolicitudes: React.FC<TablaSolicitudesProps> = ({
   solicitudes,
   filtroEstado,

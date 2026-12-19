@@ -1,3 +1,4 @@
+// Íconos SVG livianos utilizados en las tarjetas y modales del módulo de beneficios.
 import React from 'react';
 
 interface IconProps {

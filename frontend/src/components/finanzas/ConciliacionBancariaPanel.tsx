@@ -665,6 +665,8 @@ export default function ConciliacionBancariaPanel({
     descargarCsv(`Plantilla_RRHH_Cod47_${periodo}.csv`, [header, ...rows]);
   };
 
+  // Lee el archivo CSV de RRHH (Cód. 47) en el navegador, detecta columnas por nombre (RUN, Descontado, Esperado)
+  // y precalcula el total declarado antes de enviarlo al backend.
   const handleSubirArchivoCod47 = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -747,6 +749,8 @@ export default function ConciliacionBancariaPanel({
     e.target.value = '';
   };
 
+  // Envía las filas parseadas del CSV y el depósito BancoEstado a POST /finanzas/conciliacion/planillas
+  // y refresca el Dashboard financiero para sumar las cuotas 4% conciliadas al presupuesto real.
   const handleEjecutarConciliacionCod47 = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || filasCod47.length === 0) {

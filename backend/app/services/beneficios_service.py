@@ -573,7 +573,7 @@ class BeneficiosService:
         if not socio:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Socio no encontrado.")
 
-        # [ESTUDIANTE INFORMÁTICA] Principio de Probidad Administrativa (Ley N° 19.754): prohibido auto-asignarse vacaciones directamente.
+        # Principio de Probidad Administrativa (Ley N° 19.754): prohibido auto-asignarse vacaciones directamente.
         rut_socio_clean = re.sub(r"[^0-9kK]", "", socio.rut or "").upper()
         rut_admin_clean = re.sub(r"[^0-9kK]", "", admin_user.rut or "").upper()
         if socio.id == admin_user.id or (rut_socio_clean and rut_socio_clean == rut_admin_clean):
@@ -686,7 +686,7 @@ class BeneficiosService:
         if not solicitud:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Solicitud no encontrada.")
 
-        # [ESTUDIANTE INFORMÁTICA] Principio de Probidad Administrativa: ningún administrador o directivo puede validar su propia solicitud.
+        # Principio de Probidad Administrativa: ningún administrador o directivo puede validar su propia solicitud.
         if solicitud.socio_id == admin_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

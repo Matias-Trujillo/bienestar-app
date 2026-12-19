@@ -1,5 +1,7 @@
 'use client';
 
+// Sección del socio para revisar sus cargas familiares acreditadas y solicitar nuevas.
+
 import React from 'react';
 import { CargaSocioItem, CertificadoVisorData } from './types';
 

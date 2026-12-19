@@ -38,6 +38,7 @@ from app.services.pagos_pendientes_service import PagosPendientesService
 router = APIRouter()
 
 
+# Extrae la IP real del cliente considerando proxies inversos (X-Forwarded-For) para guardarla en auditoría.
 def _extraer_ip(request: Request) -> str:
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
@@ -45,6 +46,7 @@ def _extraer_ip(request: Request) -> str:
     return request.client.host if request.client else "127.0.0.1"
 
 
+# Devuelve el balance financiero del año fiscal (ingresos UTM + cuotas 4% conciliadas vs egresos de salud y bonos).
 @router.get("", include_in_schema=False)
 @router.get("/", summary="Obtener estado financiero general del comité")
 async def get_finanzas(
@@ -99,6 +101,7 @@ async def get_aportes_utm(
     return await FinanzasService.listar_aportes_utm(db, anio_fiscal=anio)
 
 
+# Calcula y persiste la subvención municipal (socios al 31-dic x 4 x valor UTM) y registra el decreto en auditoría.
 @router.post(
     "/aportes-utm",
     response_model=AporteMunicipalUtmOut,
@@ -301,6 +304,7 @@ async def get_mi_historial_4pct(
     return await ConciliacionService.obtener_historial_4pct_socio(db, current_user.id)
 
 
+# Recibe la planilla Código 47 devuelta por RRHH, la cruza socio a socio y valida el total contra BancoEstado.
 @router.post(
     "/conciliacion/planillas",
     response_model=ConciliacionPlanillaDetalleOut,
@@ -393,6 +397,7 @@ async def get_nominas_masivas_pendientes(
     return await ConciliacionService.listar_nominas_masivas_pendientes(db)
 
 
+# Recibe los cargos de la cartola CSV de BancoEstado y marca en lote los cheques ya cobrados en banco.
 @router.post(
     "/conciliacion/cartola-bancoestado",
     response_model=CartolaConciliacionResultOut,

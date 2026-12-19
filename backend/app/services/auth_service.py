@@ -1,6 +1,6 @@
 """Servicio de dominio para Autenticación, Historial de Cuenta y Seguridad (SRP + DIP).
 
-[ESTUDIANTE INFORMÁTICA] Encapsula la lógica de seguridad, bloqueo preventivo tras intentos fallidos,
+Encapsula la lógica de seguridad, bloqueo preventivo tras intentos fallidos,
 evaluación de historial contable y recuperación de clave, dependiendo de protocolos abstractos (`DIP`).
 """
 import json

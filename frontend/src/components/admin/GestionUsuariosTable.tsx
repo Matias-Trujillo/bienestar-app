@@ -1,3 +1,4 @@
+// Tabla de gestión de cuentas de usuarios: búsqueda, cambio de rol, bloqueo y edición.
 import React, { useState } from 'react';
 import { ShieldCheck, User as UserIcon, Lock, Unlock, KeyRound, Trash2, CheckCircle2 } from 'lucide-react';
 import { User } from '@/types';

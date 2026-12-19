@@ -1,6 +1,6 @@
 """Esquemas Pydantic para Autenticación, Perfil y Seguridad (SRP + ISP).
 
-[ESTUDIANTE INFORMÁTICA] Separa los contratos de entrada/salida del controlador HTTP `auth.py`.
+Separa los contratos de entrada/salida del controlador HTTP `auth.py`.
 """
 from typing import Optional
 
@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 
 class LoginRequest(BaseModel):
-    # [ESTUDIANTE INFORMÁTICA] Restricción de longitud para mitigar DoS y payloads desbordados
+    # Restricción de longitud para mitigar DoS y payloads desbordados
     username: str = Field(..., min_length=3, max_length=100, description="RUT chileno o correo electrónico")
     password: str = Field(..., min_length=1, max_length=200, description="Contraseña del usuario")
 
@@ -19,7 +19,7 @@ class CambiarPasswordPropiaIn(BaseModel):
 
 
 class RecuperarPasswordIn(BaseModel):
-    # [ESTUDIANTE INFORMÁTICA] Restricción de longitud para mitigar DoS y payloads desbordados
+    # Restricción de longitud para mitigar DoS y payloads desbordados
     identificador: str = Field(..., min_length=3, max_length=100, description="RUT chileno o correo institucional")
 
 

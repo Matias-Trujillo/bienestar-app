@@ -160,6 +160,7 @@ export default function TesoreriaDashboard({
   const radio = 64;
   const circunferencia = 2 * Math.PI * radio;
 
+  // Calcula los arcos SVG (strokeDasharray y strokeDashoffset) proporcionales al peso de cada fondo y egreso.
   const arcosDonut = useMemo(() => {
     let acumulado = 0;
     return segmentosDonut.map((seg) => {
@@ -181,6 +182,7 @@ export default function TesoreriaDashboard({
     arcosDonut.find((a) => a.id === segmentoActivo) || null;
 
   // Datos del gráfico de barras mensual (Ene - Dic)
+  // Agrupa los decretos UTM del año seleccionado por mes (Ene a Dic) para renderizar las barras interactivas y sus tooltips.
   const datosMensuales = useMemo(() => {
     const meses = MESES_CORTOS.map((nombre, idx) => ({
       mesIndex: idx,

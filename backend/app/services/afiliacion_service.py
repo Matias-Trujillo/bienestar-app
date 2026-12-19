@@ -115,7 +115,7 @@ def _fmt_fecha(v: Any) -> Optional[str]:
     return str(v)
 
 
-# [ESTUDIANTE INFORMÁTICA] No-op de compatibilidad: las migraciones residen exclusivamente en init_db.py.
+# No-op de compatibilidad: las migraciones residen exclusivamente en init_db.py.
 async def asegurar_tabla_cargas(db: AsyncSession) -> None:
     global _TABLA_CARGAS_LISTA
     _TABLA_CARGAS_LISTA = True
@@ -449,7 +449,7 @@ class AfiliacionService:
         filas = (await db.scalars(query)).all()
         return [to_comprobante(s, ligero=True) for s in filas]
 
-    # [ESTUDIANTE INFORMÁTICA] Cuenta las incorporaciones y cargas pendientes de resolución para los badges y alertas en vivo.
+    # Cuenta las incorporaciones y cargas pendientes de resolución para los badges y alertas en vivo.
     @staticmethod
     async def contar_pendientes(db: AsyncSession) -> int:
         count_afiliaciones = (
@@ -493,7 +493,7 @@ class AfiliacionService:
             if not solicitud:
                 raise HTTPException(status_code=404, detail="Solicitud no encontrada.")
 
-            # [ESTUDIANTE INFORMÁTICA] Principio de Probidad Administrativa: prohibido resolver su propia postulación.
+            # Principio de Probidad Administrativa: prohibido resolver su propia postulación.
             rut_sol_clean = re.sub(r"[^0-9kK]", "", solicitud.run or "").upper()
             rut_eval_clean = re.sub(r"[^0-9kK]", "", evaluador.rut or "").upper()
             if (rut_sol_clean and rut_sol_clean == rut_eval_clean) or (
@@ -1463,7 +1463,7 @@ class AfiliacionService:
         if not sc:
             raise HTTPException(status_code=404, detail="Solicitud de carga familiar no encontrada.")
 
-        # [ESTUDIANTE INFORMÁTICA] Principio de Probidad Administrativa: ningún directivo/admin puede resolver sus propias cargas.
+        # Principio de Probidad Administrativa: ningún directivo/admin puede resolver sus propias cargas.
         rut_sc_clean = re.sub(r"[^0-9kK]", "", sc.socio_rut or "").upper()
         rut_eval_clean = re.sub(r"[^0-9kK]", "", evaluador.rut or "").upper()
         if sc.socio_id == evaluador.id or (rut_sc_clean and rut_sc_clean == rut_eval_clean):

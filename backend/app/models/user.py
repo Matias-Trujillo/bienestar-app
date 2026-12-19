@@ -57,12 +57,12 @@ class User(Base, TimestampMixin):
     banco_nombre: Mapped[str] = mapped_column(String(80), default="", server_default="")
     numero_cuenta_bancaria: Mapped[str] = mapped_column(String(60), default="", server_default="")
 
-    # [ESTUDIANTE INFORMÁTICA] Atributos de seguridad de acceso normalizados en 3FN directamente en la entidad usuarios
+    # Atributos de seguridad de acceso normalizados en 3FN directamente en la entidad usuarios
     intentos_fallidos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     password_bloqueada: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     debe_cambiar_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     ultimo_cambio_password: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # [ESTUDIANTE INFORMÁTICA] Trazabilidad de inicio de sesión para calcular novedades desde la última actividad
+    # Trazabilidad de inicio de sesión para calcular novedades desde la última actividad
     ultimo_acceso: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     acceso_anterior: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

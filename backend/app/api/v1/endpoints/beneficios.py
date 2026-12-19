@@ -102,7 +102,7 @@ def _to_solicitud_out(s: SolicitudBeneficio, socio: Optional[User] = None) -> So
     )
 
 
-# [ESTUDIANTE INFORMÁTICA] Retorna el conteo de solicitudes de beneficios/bonos pendientes para badges del menú lateral y notificaciones.
+# Retorna el conteo de solicitudes de beneficios/bonos pendientes para badges del menú lateral y notificaciones.
 @router.get("/conteo-pendientes", summary="Obtener cantidad de solicitudes de beneficios / bonos pendientes")
 async def get_beneficios_conteo_pendientes(
     modo: Optional[str] = None,
@@ -244,6 +244,7 @@ async def get_socios_asistencia_beneficios(
     return await BeneficiosService.listar_socios_para_asistencia(db, user, q=q)
 
 
+# Recibe la postulación de un socio (o ingreso asistido), valida carencia, RUN Módulo 11 y respaldo adjunto.
 @router.post("/postular", response_model=SolicitudBeneficioOut, summary="HU-05: Postular a un Bono por Contingencia / Evento")
 async def postular_beneficio(
     payload: PostulacionBeneficioCreate,
@@ -338,6 +339,7 @@ async def asignacion_directa_vacaciones(
     return _to_solicitud_out(solicitud, socio)
 
 
+# Endpoint usado desde /aprobaciones y /beneficios para aprobar, rechazar o registrar el pago (LIQUIDAR) de un bono.
 @router.patch("/solicitudes/{solicitud_id}/validar", response_model=SolicitudBeneficioOut, summary="Aprobar, Rechazar o Liquidar Postulación Individual")
 async def validar_solicitud(
     solicitud_id: int,
@@ -353,6 +355,7 @@ async def validar_solicitud(
     return _to_solicitud_out(solicitud, socio)
 
 
+# Endpoint exclusivo de Admin/Presidente/Superusuario para devolver un beneficio pagado a "Listo para Pagar" (ej. cheque vencido).
 @router.patch(
     "/solicitudes/{solicitud_id}/revertir-pago",
     response_model=SolicitudBeneficioOut,

@@ -134,6 +134,7 @@ export default function AdminPage() {
     } catch {}
   }, [token]);
 
+  // Conecta el botón "Guardar y Probar SMTP" con POST /admin/smtp-config para persistir credenciales y enviar correo de verificación.
   const handleGuardarYProbarSmtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setResultadoSmtp(null);
@@ -181,6 +182,7 @@ export default function AdminPage() {
     }
   }, [token, esSuperusuario]);
 
+  // Actualiza en vivo el permiso de un rol sobre /admin llamando a PUT /admin/permisos-roles/{rol}.
   const handleTogglePermisoRol = async (rol: string, nuevoEstado: boolean) => {
     await fetchFromApi<PermisoRolAdminItem>(`/admin/permisos-roles/${rol}`, {
       method: 'PUT',
@@ -230,6 +232,7 @@ export default function AdminPage() {
     }
   }, [tab, cargarAuditLogs]);
 
+  // Envía los cambios del modal de edición (rol, estado, meses de antigüedad o clave temporal) a PATCH /admin/usuarios/{id}.
   const handleGuardarUsuario = async (id: string, payload: Record<string, unknown>) => {
     await fetchFromApi(`/admin/usuarios/${id}`, {
       method: 'PATCH',
@@ -294,6 +297,7 @@ export default function AdminPage() {
     }
   };
 
+  // Crea (POST /admin/bonos) o modifica (PATCH /admin/bonos/{id}) un beneficio del catálogo dinámico.
   const handleCrearEditarBono = async (data: BonoFormData, isEditing: boolean, bonoId?: number) => {
     if (isEditing && bonoId) {
       await fetchFromApi(`/admin/bonos/${bonoId}`, {

@@ -7,7 +7,7 @@ interface PreLoginSplashIntroProps {
   onFinish: () => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Subcomponente del Escudo Oficial con iluminación ambiental idéntica a la vista de login.
+// Subcomponente del Escudo Oficial con iluminación ambiental idéntica a la vista de login.
 const SplashEmblem: React.FC = () => (
   <div className="relative group">
     <div className="absolute -inset-4 bg-gradient-to-tr from-[#006799]/40 via-[#b45309]/30 to-[#166534]/40 rounded-full blur-2xl opacity-80 animate-pulse-aura" />
@@ -21,7 +21,7 @@ const SplashEmblem: React.FC = () => (
   </div>
 );
 
-// [ESTUDIANTE INFORMÁTICA] Membretes institucionales oficiales del municipio.
+// Membretes institucionales oficiales del municipio.
 const SplashBrandingText: React.FC = () => (
   <div className="space-y-1.5">
     <span className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.25em] text-sky-300 drop-shadow">
@@ -36,7 +36,7 @@ const SplashBrandingText: React.FC = () => (
   </div>
 );
 
-// [ESTUDIANTE INFORMÁTICA] Barra de progreso con estado de completitud iluminado y pausa de asimilación.
+// Barra de progreso con estado de completitud iluminado y pausa de asimilación.
 interface SplashProgressBarProps {
   isComplete: boolean;
 }
@@ -67,8 +67,7 @@ const SplashProgressBar: React.FC<SplashProgressBarProps> = ({ isComplete }) => 
 );
 
 /**
- * [ESTUDIANTE INFORMÁTICA]
- * Componente cinemático de bienvenida institucional previo al login.
+ * * Componente cinemático de bienvenida institucional previo al login.
  * Presenta el Escudo Oficial anclado continuamente con una transición ultra-suave
  * de 1.15 segundos que desvanece suavemente el overlay hacia el formulario de login.
  */

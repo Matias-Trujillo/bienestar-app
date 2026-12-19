@@ -1,3 +1,4 @@
+// Tabla directiva para revisar y resolver solicitudes de incorporación de nuevos socios.
 import React from 'react';
 import Link from 'next/link';
 import { NotificacionEmail } from '@/app/afiliacion/solicitud/page';

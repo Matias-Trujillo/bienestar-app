@@ -1,5 +1,7 @@
 'use client';
 
+// Gestión administrativa de ofertas laborales publicadas para vecinos y nuevo talento.
+
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Briefcase,

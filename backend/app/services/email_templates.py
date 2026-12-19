@@ -1,6 +1,6 @@
 """Motor puro de renderizado de plantillas HTML y texto plano institucionales (SRP).
 
-[ESTUDIANTE INFORMÁTICA] Este módulo tiene la única responsabilidad de construir el contenido
+Este módulo tiene la única responsabilidad de construir el contenido
 visual y textual de los correos del Comité de Bienestar, sin realizar I/O de red ni acceder al buzón.
 """
 from datetime import datetime, timezone

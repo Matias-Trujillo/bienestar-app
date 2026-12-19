@@ -1,3 +1,4 @@
+// Visor de bitácora de auditoría inmutable con filtros por módulo, usuario y acción.
 import React, { useState } from 'react';
 
 export interface AuditLogItem {

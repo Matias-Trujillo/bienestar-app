@@ -1,3 +1,4 @@
+// Modal de edición de usuario: rol, estado, antigüedad en meses y restablecimiento de clave.
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, User as UserIcon, KeyRound } from 'lucide-react';
 import { User, UserRole } from '@/types';

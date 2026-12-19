@@ -1,3 +1,4 @@
+// Encabezado y navegación por pestañas del panel de administración.
 import React from 'react';
 
 interface StatsData {
@@ -23,7 +24,7 @@ interface AdminDashboardHeaderProps {
   onRefresh: () => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Cabecera moderna del Módulo 5 con tarjetas KPI estilizadas y cero desborde.
+// Cabecera moderna del Módulo 5 con tarjetas KPI estilizadas y cero desborde.
 export const AdminDashboardHeader: React.FC<AdminDashboardHeaderProps> = ({ stats, onRefresh }) => {
   return (
     <div className="space-y-5 min-w-0">

@@ -1,5 +1,7 @@
 'use client';
 
+// Barra de filtros por estado, tramo de plazo (30 días) y búsqueda para la bandeja de reembolsos.
+
 import React from 'react';
 import { TramoDias } from './IndicadorTramoBadge';
 
@@ -13,7 +15,7 @@ interface FiltrosAprobacionesProps {
   conteoPendientes: number;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Barra de filtrado directivo con pestañas tipo píldora y buscador redondeado.
+// Barra de filtrado directivo con pestañas tipo píldora y buscador redondeado.
 export const FiltrosAprobaciones: React.FC<FiltrosAprobacionesProps> = ({
   filtroEstado,
   setFiltroEstado,

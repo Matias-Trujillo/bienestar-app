@@ -1,5 +1,7 @@
 'use client';
 
+// Visor integrado de certificados de nacimiento, matrimonio o cédula adjuntados a una carga.
+
 import React from 'react';
 import { CertificadoVisorData } from './types';
 

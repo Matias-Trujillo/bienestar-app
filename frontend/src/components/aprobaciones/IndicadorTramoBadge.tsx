@@ -15,7 +15,7 @@ export interface IndicadorDias {
   tooltip: string;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Calcula los días de antigüedad de la solicitud en bandeja: Verde (<5d), Amarillo (5-9d), Rojo (>=10d).
+// Calcula los días de antigüedad de la solicitud en bandeja: Verde (<5d), Amarillo (5-9d), Rojo (>=10d).
 // Para solicitudes ya resueltas (aprobadas, rechazadas, pagadas) muestra un badge neutro de estado cerrado.
 export function obtenerIndicadorDias(
   fechaIngresoStr?: string,
@@ -87,7 +87,7 @@ interface IndicadorTramoBadgeProps {
   estado?: string;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Renderiza el distintivo visual con semáforo de antigüedad.
+// Renderiza el distintivo visual con semáforo de antigüedad.
 export const IndicadorTramoBadge: React.FC<IndicadorTramoBadgeProps> = ({
   fechaIngreso,
   fechaFallback,

@@ -1,5 +1,7 @@
 'use client';
 
+// Panel de ingreso asistido de beneficios sociales en oficina, bloqueando la auto-postulación.
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -33,7 +35,7 @@ interface BeneficioAsistidoPanelProps {
   onIrAGestionDirectiva: () => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Módulo exclusivo de Vista Admin para asistir presencialmente a un trabajador en la postulación a un beneficio social (SRP).
+// Módulo exclusivo de Vista Admin para asistir presencialmente a un trabajador en la postulación a un beneficio social (SRP).
 export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
   catalogo,
   onPostulacionCreada,

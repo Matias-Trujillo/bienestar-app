@@ -1,3 +1,4 @@
+// Visor modal para revisar boletas médicas y recetas en PDF o imagen sin descargar el archivo.
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 

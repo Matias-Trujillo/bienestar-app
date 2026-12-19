@@ -1,5 +1,7 @@
 'use client';
 
+// Modal para creación directa de cuentas de socio desde Vista Admin sin pasar por postulación pública.
+
 import React, { useState } from 'react';
 import { CheckCircle2, Copy, Check, UserPlus, AlertTriangle } from 'lucide-react';
 import { fetchFromApi } from '@/lib/api';

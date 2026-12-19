@@ -1,6 +1,6 @@
 """Esquemas Pydantic segregados (ISP) para el Resumen General de la Vista Admin.
 
-[ESTUDIANTE INFORMÁTICA] Define contratos de salida específicos para el Dashboard Ejecutivo
+Define contratos de salida específicos para el Dashboard Ejecutivo
 de Administración: novedades desde el último acceso, bandejas por aprobar, rechazadas recientes,
 métricas de actividad de la plataforma y feed cronológico de auditoría.
 """

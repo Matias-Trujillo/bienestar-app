@@ -1,6 +1,6 @@
 """Servicio de dominio (SRP + DIP) para la creación directa de cuentas de socio desde Afiliación.
 
-[ESTUDIANTE INFORMÁTICA] Encapsula la lógica de alta individual de un socio específico
+Encapsula la lógica de alta individual de un socio específico
 (validación de unicidad RUN/correo, clave temporal segura, estado de carencia, auditoría
 inmutable y notificación opcional por correo), dependiendo de protocolos abstractos (`DIP`).
 """

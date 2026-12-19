@@ -1,5 +1,7 @@
 'use client';
 
+// Centro Consolidado de Aprobaciones: agrupa reembolsos, creación de cuentas, cargas y beneficios.
+
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -22,7 +24,7 @@ import {
   SolicitudCargaItem,
 } from '@/components/aprobaciones/BandejaUnificadaAprobaciones';
 
-// [ESTUDIANTE INFORMÁTICA] Orquestador principal de la bandeja consolidada de aprobaciones de la Directiva (HU-04).
+// Orquestador principal de la bandeja consolidada de aprobaciones de la Directiva (HU-04).
 export default function AprobacionesPage() {
   const { user, token, isAdminView, isLoading: authLoading } = useAuth();
   const router = useRouter();
@@ -61,6 +63,8 @@ export default function AprobacionesPage() {
   const [motivoRechazo, setMotivoRechazo] = useState<string>('');
   const [procesandoAccion, setProcesandoAccion] = useState(false);
 
+  // Carga en paralelo los 4 orígenes de aprobaciones desde el backend (reembolsos, afiliaciones, cargas y beneficios).
+  // Se usa Promise.allSettled para que si un módulo falla, los otros tres sigan cargando en la bandeja.
   const cargarSolicitudes = useCallback(async () => {
     if (!token) return;
     setCargando(true);
@@ -93,6 +97,8 @@ export default function AprobacionesPage() {
     }
   }, [authLoading, user, isAdminView, router, cargarSolicitudes]);
 
+  // Se ejecuta al confirmar el modal de aprobación: llama a PATCH /reembolsos/admin/solicitud/{id}/resolver
+  // y emite el evento 'solicitudes-updated' para actualizar los contadores del menú lateral en tiempo real.
   const handleConfirmarAprobar = async () => {
     if (!solicitudAprobar || !token) return;
     setProcesandoAccion(true);
@@ -130,6 +136,8 @@ export default function AprobacionesPage() {
     }
   };
 
+  // Se ejecuta al guardar el modal "Registrar Pago": envía cheque/transferencia a PATCH .../pagar
+  // para pasar el reembolso a estado Pagado y disparar el correo de retiro al socio.
   const handleConfirmarPago = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!solicitudPagar || !token || !numeroDocumentoPago.trim()) return;

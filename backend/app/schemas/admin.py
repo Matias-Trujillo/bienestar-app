@@ -1,6 +1,6 @@
 """Esquemas Pydantic para el módulo de Administración y Gobernanza (SRP).
 
-[ESTUDIANTE INFORMÁTICA] Extraídos desde `endpoints/admin.py` para respetar el
+Extraídos desde `endpoints/admin.py` para respetar el
 Principio de Responsabilidad Única (SRP) y Segregación de Interfaces (ISP).
 """
 from datetime import datetime

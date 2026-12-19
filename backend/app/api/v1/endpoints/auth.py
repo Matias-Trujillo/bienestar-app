@@ -1,6 +1,6 @@
 """Controlador REST delgado para Autenticación, Perfil y Recuperación de Clave (SRP + DIP).
 
-[ESTUDIANTE INFORMÁTICA] Refactorizado bajo Principios SOLID: delega las reglas de negocio
+Refactorizado bajo Principios SOLID: delega las reglas de negocio
 y seguridad a `AuthService` y separa los contratos DTO en `app/schemas/auth.py`.
 """
 from typing import Any, Dict, List

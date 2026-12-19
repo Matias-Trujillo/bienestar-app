@@ -1,5 +1,7 @@
 'use client';
 
+// Accesos rápidos de la pantalla de inicio según el perfil activo (socio o directiva).
+
 import React from 'react';
 import Link from 'next/link';
 
@@ -14,7 +16,7 @@ interface ActionItemConfig {
   iconPath: string;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Configuración de tarjetas de acción rápida con diseño moderno y micro-interacciones.
+// Configuración de tarjetas de acción rápida con diseño moderno y micro-interacciones.
 const QUICK_ACTIONS: ActionItemConfig[] = [
   {
     href: '/reembolsos?nueva=1',
@@ -48,7 +50,7 @@ const QUICK_ACTIONS: ActionItemConfig[] = [
   },
 ];
 
-// [ESTUDIANTE INFORMÁTICA] Tarjetas interactivas de acción rápida con elevación al pasar el cursor y cero desborde.
+// Tarjetas interactivas de acción rápida con elevación al pasar el cursor y cero desborde.
 export const QuickActions: React.FC = () => {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 min-w-0">

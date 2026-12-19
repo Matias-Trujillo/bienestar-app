@@ -1,6 +1,6 @@
 """Fachada orquestadora de notificaciones por correo electrónico (DIP + SRP).
 
-[ESTUDIANTE INFORMÁTICA] Refactorizado bajo Principios SOLID:
+Refactorizado bajo Principios SOLID:
   - SRP: Delega almacenamiento a `email_buzon.py`, transporte a `email_transport.py` y renderizado a `email_templates.py`.
   - DIP: Acepta implementaciones abstractas (`SmtpTransportProtocol`, `EmailBuzonProtocol`) sin acoplarse a detalles concretos.
 """

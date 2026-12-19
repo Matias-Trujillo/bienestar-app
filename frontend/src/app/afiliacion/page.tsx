@@ -1,5 +1,7 @@
 'use client';
 
+// Módulo de Afiliación y Cargas: bandeja directiva de incorporaciones y gestión de cargas familiares.
+
 import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { UserPlus } from 'lucide-react';

@@ -1,3 +1,4 @@
+// Modal de aprobación o rechazo de incorporación con fecha de sesión y número de acta.
 import React from 'react';
 import { SolicitudResumen } from './EvaluacionDirectorioTable';
 

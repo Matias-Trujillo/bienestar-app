@@ -1,5 +1,7 @@
 'use client';
 
+// Ficha detallada de una solicitud de afiliación con antecedentes contractuales y cargas declaradas.
+
 import React from 'react';
 import { SolicitudResumen } from './EvaluacionDirectorioTable';
 

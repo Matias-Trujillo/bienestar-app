@@ -1,6 +1,6 @@
 """Modelo ORM 3FN para el control dinámico de permisos de acceso a Administración por rol.
 
-[ESTUDIANTE INFORMÁTICA] Almacena en base de datos qué roles están autorizados para
+Almacena en base de datos qué roles están autorizados para
 ingresar a la sección Administración (/admin). El Superusuario siempre tiene acceso por
 defecto y es el único autorizado para habilitar o revocar el acceso a otros roles.
 """

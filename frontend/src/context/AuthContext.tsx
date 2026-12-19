@@ -1,5 +1,7 @@
 'use client';
 
+// Contexto global de autenticación JWT, manejo de sesión y alternancia entre Vista Admin y Vista Usuario.
+
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { User, ViewMode } from '../types';
@@ -35,7 +37,7 @@ export const VIEW_MODE_KEY = 'bienestar_view_mode';
 export const SPLASH_SEEN_KEY = 'bienestar_splash_seen';
 export const LOGOUT_USER_KEY = 'bienestar_logout_user';
 
-// [ESTUDIANTE INFORMÁTICA] Determina si el usuario posee Cuenta con 2 Vistas (Admin/Directiva + Trabajador Socio).
+// Determina si el usuario posee Cuenta con 2 Vistas (Admin/Directiva + Trabajador Socio).
 function checkTieneDobleVista(u: User | null): boolean {
   if (!u) return false;
   if (typeof u.tieneDobleVista === 'boolean') return u.tieneDobleVista;
@@ -50,10 +52,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [viewModeState, setViewModeState] = useState<ViewMode>('admin');
   const router = useRouter();
 
+  // isAdminView controla si el usuario ve los módulos de Directiva/Admin o solo su Hoja de Socio.
+  // Se calcula a partir del rol del usuario y del botón "Vista Admin / Vista Usuario" en el header.
   const tieneDobleVista = checkTieneDobleVista(user);
   const viewMode: ViewMode = tieneDobleVista ? viewModeState : 'socio';
   const isAdminView = Boolean(tieneDobleVista && viewMode === 'admin');
 
+  // Cambia entre Vista Admin y Vista Usuario y persiste la preferencia en localStorage.
   const setViewMode = (mode: ViewMode) => {
     if (!tieneDobleVista) {
       setViewModeState('socio');
@@ -79,6 +84,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setJustLoggedIn(false);
   };
 
+  // Consulta GET /auth/me con el JWT actual para refrescar saldo de salud, cargas o rol sin reloguear.
   const refreshUser = async () => {
     const stored = localStorage.getItem(TOKEN_KEY);
     if (!stored) return;
@@ -118,6 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .finally(() => setIsLoading(false));
   }, []);
 
+  // Envía las credenciales a POST /auth/login, guarda el JWT recibido y habilita el acceso a rutas protegidas.
   const login = async (username: string, password: string) => {
     const res = await fetchFromApi<LoginResponse>('/auth/login', {
       method: 'POST',

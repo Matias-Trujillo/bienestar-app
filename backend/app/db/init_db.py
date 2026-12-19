@@ -199,7 +199,7 @@ async def _ejecutar_init_db() -> None:
         for sql in nuevas_columnas:
             await conn.execute(text(sql))
 
-        # [ESTUDIANTE INFORMÁTICA] Capa de seguridad nativa en PostgreSQL y normalización estricta de tipos (CLP = INTEGER, Fechas = DATE/TIMESTAMPTZ)
+        # Capa de seguridad nativa en PostgreSQL y normalización estricta de tipos (CLP = INTEGER, Fechas = DATE/TIMESTAMPTZ)
         if engine.dialect.name == "postgresql":
             await conn.execute(text("ALTER TABLE solicitudes_afiliacion ALTER COLUMN resuelto_por TYPE VARCHAR(150);"))
             # Conversión segura e idempotente de tipos monetarios CLP (FLOAT -> INTEGER) y fechas (VARCHAR -> DATE / TIMESTAMPTZ)
@@ -437,7 +437,7 @@ async def _ejecutar_init_db() -> None:
             logger.info("Catálogo inicial de bonos creado en bonos_catalogo")
 
         # 3. Inicio limpio Día 1: no se inyectan beneficios, reembolsos ni bitácoras ficticias automáticamente.
-        #    Se preservan intactos los 7 usuarios oficiales, parámetros del reglamento y el catálogo de 9 bonos.
+        # Se preservan intactos los 7 usuarios oficiales, parámetros del reglamento y el catálogo de 9 bonos.
 
         # 5. Sincronización retroactiva (Backfill) de Claves Foráneas en registros existentes
         if engine.dialect.name == "postgresql":

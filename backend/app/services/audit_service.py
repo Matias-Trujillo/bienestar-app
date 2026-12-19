@@ -6,7 +6,7 @@ from app.models.audit import AuditLog
 from app.models.user import User
 
 
-# [ESTUDIANTE INFORMÁTICA] Registra un evento inmutable en audit_logs; centralizado en la capa de servicios para respetar Clean Architecture.
+# Registra un evento inmutable en audit_logs; centralizado en la capa de servicios para respetar Clean Architecture.
 async def registrar_auditoria(
     db: AsyncSession,
     usuario: User,

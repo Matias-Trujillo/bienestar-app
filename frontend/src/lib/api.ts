@@ -28,6 +28,8 @@ function extraerMensajeError(body: string, fallback: string): string {
   return body;
 }
 
+// Función principal de comunicación con el backend FastAPI: arma la URL, inyecta el JWT guardado en localStorage
+// y transforma los errores HTTP (400/422/403) en mensajes legibles para mostrarlos en pantalla.
 export async function fetchFromApi<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
@@ -66,6 +68,7 @@ export async function fetchFromApi<T>(endpoint: string, options: RequestInit = {
   return response.json();
 }
 
+// Variante multipart/form-data para subir archivos reales (boletas PDF, certificados y decretos) sin forzar Content-Type JSON.
 export async function subirArchivoApi<T>(endpoint: string, formData: FormData): Promise<T> {
   const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
   const headers: Record<string, string> = {};

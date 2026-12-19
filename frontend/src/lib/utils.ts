@@ -10,8 +10,7 @@ export function formatCurrency(amount: number): string {
 }
 
 /**
- * [ESTUDIANTE INFORMÁTICA]
- * Parsea de manera segura cadenas de fecha ISO o YYYY-MM-DD en la zona horaria local,
+ * * Parsea de manera segura cadenas de fecha ISO o YYYY-MM-DD en la zona horaria local,
  * evitando el desfase de 1 día provocado por new Date("YYYY-MM-DD") interpretado en UTC.
  */
 export function parseLocalDate(dateString: string): Date {
@@ -29,8 +28,7 @@ export function parseLocalDate(dateString: string): Date {
 }
 
 /**
- * [ESTUDIANTE INFORMÁTICA]
- * Calcula la diferencia en días calendario entre una fecha objetivo y el día de hoy,
+ * * Calcula la diferencia en días calendario entre una fecha objetivo y el día de hoy,
  * normalizando ambas fechas a las 00:00:00 locales para que solicitudes de ayer
  * cuenten como 1 día transcurrido independientemente de la hora del día.
  */
@@ -229,8 +227,7 @@ export const MAX_EMAIL_CHARS = 80;
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
 /**
- * [ESTUDIANTE INFORMÁTICA]
- * Detecta si el texto ingresado corresponde a un correo electrónico o a un RUN chileno.
+ * * Detecta si el texto ingresado corresponde a un correo electrónico o a un RUN chileno.
  * Criterio: Si contiene '@' o letras distintas a 'k'/'K', se clasifica como correo.
  */
 export function detectIdentifierMode(val: string): LoginIdentifierMode {
@@ -243,8 +240,7 @@ export function detectIdentifierMode(val: string): LoginIdentifierMode {
 }
 
 /**
- * [ESTUDIANTE INFORMÁTICA]
- * Validación sobria ejecutada al enviar el formulario (onSubmit).
+ * * Validación sobria ejecutada al enviar el formulario (onSubmit).
  * - No expone diagnósticos ruidosos ni mensajes redundantes mientras se escribe.
  * - Valida la regla de negocio chilena (Módulo 11) para RUN y la sintaxis RFC para correos.
  */

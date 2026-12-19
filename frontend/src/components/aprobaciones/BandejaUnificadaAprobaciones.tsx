@@ -202,6 +202,8 @@ export function BandejaUnificadaAprobaciones({
   const [filaARevertir, setFilaARevertir] = useState<FilaUnificada | null>(null);
   const [motivoReversion, setMotivoReversion] = useState('');
 
+  // Unifica los 4 tipos de trámite (reembolsos, afiliaciones, cargas y beneficios) en un mismo arreglo tipado
+  // para renderizarlos juntos en la tabla con su etiqueta de categoría y acciones correspondientes.
   const filasUnificadas: FilaUnificada[] = useMemo(() => {
     const lista: FilaUnificada[] = [];
 
@@ -391,6 +393,7 @@ export function BandejaUnificadaAprobaciones({
     }
   };
 
+  // Conecta el botón "Registrar Pago" de Beneficios Sociales con PATCH /beneficios/solicitudes/{id}/validar (accion: LIQUIDAR).
   const handleConfirmarPagoBeneficio = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!beneficioAPagar || !token || numeroDocBen.trim().length < 2) {
@@ -426,6 +429,8 @@ export function BandejaUnificadaAprobaciones({
     }
   };
 
+  // Conecta el botón "Revertir Pago" (solo Admin/Presidente/Superusuario) con los endpoints PATCH .../revertir-pago
+  // para devolver una solicitud pagada a "Listos para Pagar" (por ejemplo, si un cheque caducó tras 60 días).
   const handleConfirmarReversion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!filaARevertir || !token || motivoReversion.trim().length < 5) {
@@ -465,6 +470,8 @@ export function BandejaUnificadaAprobaciones({
     }
   };
 
+  // Solo las pestañas con flujo de dinero (reembolsos, beneficios y vista global) muestran las 3 tarjetas de pago.
+  // En Creación de Cuentas y Cargas Familiares se ocultan porque terminan al aprobarse o rechazarse.
   const tieneGestionPago =
     categoriaActiva !== 'afiliacion' && categoriaActiva !== 'carga';
 

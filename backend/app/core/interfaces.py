@@ -1,6 +1,6 @@
 """Interfaces y contratos abstractos del sistema (Principios DIP, ISP y LSP).
 
-[ESTUDIANTE INFORMÁTICA] Este módulo define protocolos segregados (`typing.Protocol`) para que
+Este módulo define protocolos segregados (`typing.Protocol`) para que
 los controladores y servicios de negocio dependan de abstracciones y no de implementaciones concretas.
 Permite intercambiar adaptadores (ej. envío SMTP real vs. transporte en memoria en pruebas) respetando
 el Principio de Sustitución de Liskov (LSP) e Inversión de Dependencias (DIP).

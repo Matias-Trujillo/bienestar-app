@@ -1,6 +1,6 @@
 """Transporte de red SMTP y configuración en tiempo de ejecución (SRP + OCP + DIP).
 
-[ESTUDIANTE INFORMÁTICA] Módulo dedicado exclusivamente al transporte SMTP real y configuración
+Módulo dedicado exclusivamente al transporte SMTP real y configuración
 en caliente. Aplica el Principio Abierto/Cerrado (OCP) mediante el mapa extensible
 `SMTP_PROVIDER_HOSTS` e implementa `SmtpTransportProtocol` para Inversión de Dependencias (DIP).
 """

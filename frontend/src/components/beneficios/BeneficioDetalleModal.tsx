@@ -1,5 +1,7 @@
 'use client';
 
+// Modal de detalle de una postulación a beneficio social con respaldo adjunto y estado de pago.
+
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { FileText, Check } from 'lucide-react';
@@ -13,7 +15,7 @@ export interface BeneficioEditorialMeta {
   historiaExtendida: string;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Diccionario editorial con fotografías representativas y textos cercanos para cada beneficio del Comité.
+// Diccionario editorial con fotografías representativas y textos cercanos para cada beneficio del Comité.
 export const BENEFICIO_MEDIA_MAP: Record<string, BeneficioEditorialMeta> = {
   nacimiento: {
     imageUrl: 'https://images.unsplash.com/photo-1555252333-9f8e92e65df9?auto=format&fit=crop&w=900&q=80',
@@ -112,7 +114,7 @@ interface BeneficioDetalleModalProps {
   onError: (msg: string) => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Modal que se abre al pulsar "Ver más", mostrando fotografía, explicación completa, monto, requisitos y botón de solicitud.
+// Modal que se abre al pulsar "Ver más", mostrando fotografía, explicación completa, monto, requisitos y botón de solicitud.
 export const BeneficioDetalleModal: React.FC<BeneficioDetalleModalProps> = ({
   bono,
   seccionTitulo,

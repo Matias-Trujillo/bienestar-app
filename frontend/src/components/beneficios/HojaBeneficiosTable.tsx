@@ -1,5 +1,7 @@
 'use client';
 
+// Historial individual de beneficios y bonos recibidos por el socio (Hoja de Beneficios).
+
 import React from 'react';
 import { SolicitudBeneficio } from '@/types';
 import { formatCurrency } from '@/lib/utils';

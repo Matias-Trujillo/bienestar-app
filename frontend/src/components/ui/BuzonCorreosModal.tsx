@@ -1,5 +1,7 @@
 'use client';
 
+// Buzón interno para auditar correos transaccionales emitidos por el sistema.
+
 import React, { useEffect, useState } from 'react';
 import { Inbox, KeyRound, ClipboardList, Mail } from 'lucide-react';
 import { fetchFromApi } from '@/lib/api';
@@ -215,7 +217,7 @@ export const BuzonCorreosModal: React.FC<BuzonCorreosModalProps> = ({
               </div>
             ) : (
               <>
-                {/* [ESTUDIANTE INFORMÁTICA] Botón de retorno móvil para volver a la lista de correos en smartphones */}
+                {/* Botón de retorno móvil para volver a la lista de correos en smartphones */}
                 <div className="block md:hidden pb-2 border-b border-slate-100">
                   <button
                     type="button"

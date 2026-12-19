@@ -55,7 +55,7 @@ def require_roles(*roles: UserRole):
 require_superuser = require_roles()  # sin roles adicionales => solo superusuario
 
 
-# [ESTUDIANTE INFORMÁTICA] Proveedores de abstracciones para Inyección de Dependencias (DIP / LSP)
+# Proveedores de abstracciones para Inyección de Dependencias (DIP / LSP)
 def get_audit_logger() -> AuditLoggerProtocol:
     return SqlAlchemyAuditLogger()
 

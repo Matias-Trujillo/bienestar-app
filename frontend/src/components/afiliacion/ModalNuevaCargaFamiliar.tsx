@@ -1,5 +1,7 @@
 'use client';
 
+// Formulario para solicitar la inscripción de una nueva carga familiar con certificado adjunto.
+
 import React from 'react';
 import { formatRun } from '@/lib/utils';
 

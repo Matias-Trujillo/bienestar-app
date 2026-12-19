@@ -1,3 +1,4 @@
+// Modal para crear o editar un bono del catálogo y sus requisitos documentales.
 import React, { useState } from 'react';
 import { BonoAdminItem } from './CatalogoBonosAdmin';
 import { BonoFormData } from '@/types';

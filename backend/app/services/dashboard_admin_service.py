@@ -1,6 +1,6 @@
 """Servicio de dominio (SRP + DIP) para el Resumen General de la Vista Admin.
 
-[ESTUDIANTE INFORMÁTICA] Concentra exclusivamente la agregación de novedades desde el último
+Concentra exclusivamente la agregación de novedades desde el último
 acceso del operador, bandejas de solicitudes por aprobar, solicitudes rechazadas recientes,
 métricas de actividad de la plataforma y últimas entradas de la bitácora de auditoría.
 """

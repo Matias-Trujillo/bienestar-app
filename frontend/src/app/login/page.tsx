@@ -39,7 +39,7 @@ interface RecuperacionResult {
   mensaje: string;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Credenciales canónicas de los 7 roles institucionales de Peralillo.
+// Credenciales canónicas de los 7 roles institucionales de Peralillo.
 const TEST_ACCOUNTS = [
   { label: 'Superusuario', user: 'superadmin@mperalillo.cl', pass: 'Super#2026', roleTag: 'SUP' },
   { label: 'Presidente', user: 'msoto@mperalillo.cl', pass: 'Presi#2026', roleTag: 'PRE' },
@@ -50,7 +50,7 @@ const TEST_ACCOUNTS = [
   { label: 'Socio Activo', user: 'cvalenzuela@mperalillo.cl', pass: 'Socio#2026', roleTag: 'SOC' },
 ] as const;
 
-// [ESTUDIANTE INFORMÁTICA] Sanitiza y restringe la entrada de usuario aplicando topes estrictos:
+// Sanitiza y restringe la entrada de usuario aplicando topes estrictos:
 // - Modo RUT: máximo 9 dígitos limpios (XX.XXX.XXX-X, máx 12 caracteres)
 // - Modo Correo: máximo 80 caracteres
 function sanitizeIdentifierInput(raw: string): string {
@@ -63,7 +63,7 @@ function sanitizeIdentifierInput(raw: string): string {
   return trimmed.slice(0, MAX_EMAIL_CHARS);
 }
 
-// [ESTUDIANTE INFORMÁTICA] Campo inteligente de RUN / Correo con iconos táctiles, topes dinámicos y sin alertas prematuras
+// Campo inteligente de RUN / Correo con iconos táctiles, topes dinámicos y sin alertas prematuras
 interface LoginIdentifierFieldProps {
   id: string;
   label: string;
@@ -154,7 +154,7 @@ interface RecoveryModalProps {
   onClose: () => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Modal moderno de recuperación de contraseña con esquinas suaves y seguridad SSL.
+// Modal moderno de recuperación de contraseña con esquinas suaves y seguridad SSL.
 const PasswordRecoveryModal: React.FC<RecoveryModalProps> = ({
   recoveryInput,
   recoverySubmitting,
@@ -259,7 +259,7 @@ const PasswordRecoveryModal: React.FC<RecoveryModalProps> = ({
   </div>
 );
 
-// [ESTUDIANTE INFORMÁTICA] Pantalla de Login Vertical moderna, ejecutiva y cinemática.
+// Pantalla de Login Vertical moderna, ejecutiva y cinemática.
 export default function LoginPage() {
   const { login } = useAuth();
   const [username, setUsername] = useState('');

@@ -1,5 +1,7 @@
 'use client';
 
+// Tabla consolidada de últimos movimientos reales del socio (reembolsos y beneficios) con recepción conforme.
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { fetchFromApi } from '@/lib/api';

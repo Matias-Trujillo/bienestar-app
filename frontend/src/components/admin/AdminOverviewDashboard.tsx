@@ -1,5 +1,7 @@
 'use client';
 
+// Vista general de administración: conteos clave de socios, solicitudes pendientes y salud del sistema.
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -122,7 +124,7 @@ const SolicitudRow: React.FC<{ item: SolicitudResumenAdminItem; esRechazada?: bo
   );
 };
 
-// [ESTUDIANTE INFORMÁTICA] Portada ejecutiva de la Vista Admin ("Resumen General") siguiendo SRP en frontend.
+// Portada ejecutiva de la Vista Admin ("Resumen General") siguiendo SRP en frontend.
 export const AdminOverviewDashboard: React.FC = () => {
   const { user, token, setViewMode, tieneDobleVista } = useAuth();
   const [resumen, setResumen] = useState<ResumenGeneralAdmin | null>(null);

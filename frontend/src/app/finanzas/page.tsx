@@ -1,5 +1,7 @@
 'use client';
 
+// Módulo de Control Financiero: dashboard de tesorería, aporte municipal UTM, conciliación y nómina 4%.
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -149,6 +151,8 @@ export default function FinanzasPage() {
 
   const puedeRegistrarUtm = ROLES_REGISTRO_UTM.has(String(user?.rol || '').toUpperCase());
 
+  // Consulta en paralelo los 4 endpoints financieros del backend (nómina 4%, padrón 31-dic, decretos UTM y balance)
+  // para mantener sincronizados el Dashboard, las pestañas y el simulador sin recargar la página.
   const cargarTodoFinanzas = useCallback(async () => {
     if (!token || !isAdminView) return;
     setCargandoDatos(true);
@@ -243,6 +247,8 @@ export default function FinanzasPage() {
     );
   }, [nomina, filtroSocio]);
 
+  // Cuando el usuario presiona "Usar en Decreto Oficial" en el Simulador UTM, guarda los valores simulados
+  // en draftRegistroUtm y cambia automáticamente a la pestaña de Subvenciones para abrir el modal prellenado.
   const handleIrARegistroDesdeSimulador = useCallback((draft?: SimulacionUtmDraft) => {
     if (draft) {
       setDraftRegistroUtm(draft);

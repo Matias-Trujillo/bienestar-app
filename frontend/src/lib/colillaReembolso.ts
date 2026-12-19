@@ -1,3 +1,4 @@
+// Generador de colilla imprimible de recepción conforme para cheques y transferencias.
 import { formatCurrency } from './utils';
 
 export interface ColillaReembolsoData {

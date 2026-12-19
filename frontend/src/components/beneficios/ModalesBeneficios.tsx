@@ -1,5 +1,7 @@
 'use client';
 
+// Modales del módulo de beneficios: postulación, asignación directa de vacaciones, validación y visor.
+
 import React from 'react';
 import Link from 'next/link';
 import {

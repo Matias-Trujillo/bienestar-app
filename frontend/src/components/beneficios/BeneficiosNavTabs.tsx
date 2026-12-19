@@ -1,3 +1,4 @@
+// Pestañas de navegación del módulo de Beneficios (catálogo, hoja socio, gestión y liquidación masiva).
 import React from 'react';
 import {
   GiftIcon,
@@ -25,7 +26,7 @@ interface BeneficiosNavTabsProps {
   onOpenAsignacionDirecta: () => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Pestañas modernas con flex-wrap para evitar desbordes horizontales en pantallas medianas.
+// Pestañas modernas con flex-wrap para evitar desbordes horizontales en pantallas medianas.
 export const BeneficiosNavTabs: React.FC<BeneficiosNavTabsProps> = ({
   activeTab,
   setActiveTab,

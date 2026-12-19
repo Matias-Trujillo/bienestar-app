@@ -57,7 +57,7 @@ DIAS_PLAZO_MAX = 30
 TOPE_ANUAL_SALUD = 150000
 
 
-# [ESTUDIANTE INFORMÁTICA] Esta función auxiliar convierte textos como '5 Años, 4 Meses' a una cantidad entera de meses; esto permite hacer comparaciones numéricas directas con la carencia mínima.
+# Esta función auxiliar convierte textos como '5 Años, 4 Meses' a una cantidad entera de meses; esto permite hacer comparaciones numéricas directas con la carencia mínima.
 def _parse_antiguedad_a_meses(antiguedad_str: str) -> int:
     """Convierte la cadena de antigüedad del usuario (ej: '5 Años, 4 Meses') a meses."""
     if not antiguedad_str:
@@ -84,7 +84,7 @@ def _parse_antiguedad_a_meses(antiguedad_str: str) -> int:
     return anios * 12 + meses
 
 
-# [ESTUDIANTE INFORMÁTICA] Esto calcula la fecha futura en que el socio cumplirá los 6 meses de permanencia; esto permite informarle con exactitud cuándo podrá solicitar beneficios.
+# Esto calcula la fecha futura en que el socio cumplirá los 6 meses de permanencia; esto permite informarle con exactitud cuándo podrá solicitar beneficios.
 def _calcular_fecha_habilitacion(antiguedad_meses: int) -> Optional[str]:
     """Si faltan meses para alcanzar la carencia, retorna la fecha estimada."""
     if antiguedad_meses >= MESES_CARENCIA:
@@ -94,7 +94,7 @@ def _calcular_fecha_habilitacion(antiguedad_meses: int) -> Optional[str]:
     return fecha.isoformat()
 
 
-# [ESTUDIANTE INFORMÁTICA] Esta función implementa la regla de negocio de carencia (HU-03: mínimo 6 meses); esto valida si el socio está habilitado y permite bloquear el formulario en caso contrario.
+# Esta función implementa la regla de negocio de carencia (HU-03: mínimo 6 meses); esto valida si el socio está habilitado y permite bloquear el formulario en caso contrario.
 def validar_carencia(user: User) -> Tuple[bool, Optional[str], Optional[str]]:
     """Valida la carencia de 6 meses (precisión >= 6 meses habilitado, < 6 meses en carencia).
     
@@ -115,7 +115,7 @@ def validar_carencia(user: User) -> Tuple[bool, Optional[str], Optional[str]]:
     )
 
 
-# [ESTUDIANTE INFORMÁTICA] Esta función calcula los días transcurridos desde la atención médica hasta hoy; esto permite validar la regla de los 30 días corridos de caducidad que exige el reglamento.
+# Esta función calcula los días transcurridos desde la atención médica hasta hoy; esto permite validar la regla de los 30 días corridos de caducidad que exige el reglamento.
 def validar_plazo_30_dias(fecha_atencion: date) -> ValidacionFechaResponse:
     """Verifica que la fecha de atención no supere los 30 días corridos."""
     hoy = date.today()
@@ -144,7 +144,7 @@ def validar_plazo_30_dias(fecha_atencion: date) -> ValidacionFechaResponse:
     )
 
 
-# [ESTUDIANTE INFORMÁTICA] Esto consulta la cantidad de solicitudes en la base de datos y genera el siguiente correlativo (ej: RMB-0005); esto permite mantener un orden numérico auditable.
+# Esto consulta la cantidad de solicitudes en la base de datos y genera el siguiente correlativo (ej: RMB-0005); esto permite mantener un orden numérico auditable.
 async def generar_codigo(db: AsyncSession) -> str:
     """Genera un código correlativo RMB-XXXX."""
     result = await db.scalar(select(func.count(SolicitudReembolso.id)))
@@ -201,7 +201,7 @@ def _calcular_estado_label(sol: SolicitudReembolso, pago: Optional[PagoReembolso
     return ESTADO_REEMBOLSO_LABELS.get(sol.estado, sol.estado.value)
 
 
-# [ESTUDIANTE INFORMÁTICA] Esto mapea una entidad ORM al DTO de salida ReembolsoOut; esto permite preparar los datos con formato legible para enviárselos al frontend.
+# Esto mapea una entidad ORM al DTO de salida ReembolsoOut; esto permite preparar los datos con formato legible para enviárselos al frontend.
 def solicitud_to_out(sol: SolicitudReembolso) -> ReembolsoOut:
     """Convierte una instancia ORM a su schema de salida sin disparar consultas lazy."""
     pago = sol.__dict__.get("pago")
@@ -374,7 +374,7 @@ async def _asegurar_semilla_diciembre_anterior(user: User, db: AsyncSession) -> 
     await db.commit()
 
 
-# [ESTUDIANTE INFORMÁTICA] Esta función calcula las finanzas de salud del socio por AÑO CALENDARIO (1 ene al 31 dic); suma únicamente lo que está en revisión y lo aprobado dentro del año calendario vigente para restar del tope anual de $150.000, renovando automáticamente el cupo cada 1 de enero.
+# Esta función calcula las finanzas de salud del socio por AÑO CALENDARIO (1 ene al 31 dic); suma únicamente lo que está en revisión y lo aprobado dentro del año calendario vigente para restar del tope anual de $150.000, renovando automáticamente el cupo cada 1 de enero.
 async def obtener_resumen_socio(
     user: User, db: AsyncSession, anio: Optional[int] = None
 ) -> ResumenSaludSocio:
@@ -448,7 +448,7 @@ async def obtener_resumen_socio(
     )
 
 
-# [ESTUDIANTE INFORMÁTICA] Esta función persiste la solicitud (HU-03) y recalcula de inmediato el saldo del año calendario vigente del socio; esto permite apartar el dinero preventivamente para que no ingrese otra solicitud duplicada sin fondos.
+# Esta función persiste la solicitud (HU-03) y recalcula de inmediato el saldo del año calendario vigente del socio; esto permite apartar el dinero preventivamente para que no ingrese otra solicitud duplicada sin fondos.
 async def crear_solicitud(
     user: User,
     payload: ReembolsoCreateRequest,
@@ -722,7 +722,7 @@ async def listar_socios_para_asistencia(
     return resultado
 
 
-# [ESTUDIANTE INFORMÁTICA] Esta función recupera las solicitudes del socio autenticado ordenadas cronológicamente; permite renderizar la tabla del historial personal.
+# Esta función recupera las solicitudes del socio autenticado ordenadas cronológicamente; permite renderizar la tabla del historial personal.
 async def listar_solicitudes_socio(
     user: User, db: AsyncSession
 ) -> List[SolicitudReembolso]:
@@ -828,7 +828,7 @@ async def _asegurar_semillas_sla_demo(db: AsyncSession) -> None:
     await db.commit()
 
 
-# [ESTUDIANTE INFORMÁTICA] Esta función carga todas las solicitudes de todos los socios (HU-04); esto permite a la Directiva y Administradores gestionar y auditar la bandeja central.
+# Esta función carga todas las solicitudes de todos los socios (HU-04); esto permite a la Directiva y Administradores gestionar y auditar la bandeja central.
 async def listar_todas_solicitudes_admin(
     db: AsyncSession, estado: Optional[str] = None
 ) -> List[SolicitudReembolso]:
@@ -849,7 +849,7 @@ async def listar_todas_solicitudes_admin(
     return list(result)
 
 
-# [ESTUDIANTE INFORMÁTICA] Esto cuenta las solicitudes en estado 'en_revision'; permite mostrar el globito de alerta roja con la cantidad de pendientes en el menú.
+# Esto cuenta las solicitudes en estado 'en_revision'; permite mostrar el globito de alerta roja con la cantidad de pendientes en el menú.
 async def contar_solicitudes_pendientes_admin(db: AsyncSession) -> int:
     """Retorna la cantidad de solicitudes de reembolso en estado EN_REVISION."""
     count = await db.scalar(
@@ -860,7 +860,7 @@ async def contar_solicitudes_pendientes_admin(db: AsyncSession) -> int:
     return count or 0
 
 
-# [ESTUDIANTE INFORMÁTICA] Esta función es el corazón de la HU-04: resuelve la solicitud (APROBAR o RECHAZAR). Si se rechaza, le devuelve el saldo al socio; además, registra el suceso en AuditLog para que quede constancia inmutable de quién tomó la decisión y por qué.
+# Esta función es el corazón de la HU-04: resuelve la solicitud (APROBAR o RECHAZAR). Si se rechaza, le devuelve el saldo al socio; además, registra el suceso en AuditLog para que quede constancia inmutable de quién tomó la decisión y por qué.
 async def resolver_solicitud_reembolso(
     solicitud_id: int,
     accion: str,
@@ -873,7 +873,7 @@ async def resolver_solicitud_reembolso(
     if not solicitud:
         raise ValueError("Solicitud de reembolso no encontrada.")
 
-    # [ESTUDIANTE INFORMÁTICA] Principio de Probidad Administrativa (Ley N° 19.754): prohibido auto-aprobar o auto-rechazar solicitudes propias.
+    # Principio de Probidad Administrativa (Ley N° 19.754): prohibido auto-aprobar o auto-rechazar solicitudes propias.
     if solicitud.socio_id == admin_user.id:
         raise PermissionError(
             "Por principio de probidad administrativa (Ley N° 19.754), usted no puede aprobar ni rechazar "
@@ -1001,6 +1001,8 @@ async def registrar_pago_reembolso(
     if len(num_doc) < 2:
         raise ValueError("Debe ingresar el número de comprobante de transferencia.")
 
+    # Guarda los datos del cheque/transferencia en la tabla separada pagos_reembolso (3FN),
+    # cambia la solicitud a PAGADO y dispara el correo de retiro con recordatorio del plazo legal de 60 días.
     pago = solicitud.pago
     if not pago:
         pago = PagoReembolso(solicitud_id=solicitud.id)
@@ -1144,6 +1146,8 @@ async def confirmar_recepcion_conforme_reembolso(
             "La recepción conforme solo puede registrarse en solicitudes aprobadas o pagadas."
         )
 
+    # Guarda los datos del cheque/transferencia en la tabla separada pagos_reembolso (3FN),
+    # cambia la solicitud a PAGADO y dispara el correo de retiro con recordatorio del plazo legal de 60 días.
     pago = solicitud.pago
     if not pago:
         pago = PagoReembolso(solicitud_id=solicitud.id)

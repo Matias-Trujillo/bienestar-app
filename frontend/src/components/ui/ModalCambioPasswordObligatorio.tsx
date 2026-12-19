@@ -1,5 +1,7 @@
 'use client';
 
+// Modal obligatorio para renovar contraseñas temporales en el primer ingreso.
+
 import React, { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { fetchFromApi } from '@/lib/api';

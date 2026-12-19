@@ -1,5 +1,7 @@
 'use client';
 
+// Encabezado del módulo de Beneficios Sociales con acceso a parámetros base y asignación directa.
+
 import React from 'react';
 import { CheckCircle2, AlertTriangle, User as UserIcon } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -15,7 +17,7 @@ interface BeneficiosHeaderProps {
   onOpenConfigBaseG15: () => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Cabecera moderna del Módulo 3 (Beneficios Sociales) sin desbordes y con paneles traslúcidos.
+// Cabecera moderna del Módulo 3 (Beneficios Sociales) sin desbordes y con paneles traslúcidos.
 export const BeneficiosHeader: React.FC<BeneficiosHeaderProps> = ({
   catalogo,
   user,

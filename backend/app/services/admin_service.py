@@ -1,6 +1,6 @@
 """Servicio de dominio para Administración, Gobernanza de Usuarios, Bonos y Parámetros (SRP + DIP).
 
-[ESTUDIANTE INFORMÁTICA] Separa las reglas administrativas y operaciones SQL fuera del
+Separa las reglas administrativas y operaciones SQL fuera del
 controlador HTTP `endpoints/admin.py`, dependiendo de protocolos abstractos (`DIP`).
 """
 from datetime import datetime, timezone

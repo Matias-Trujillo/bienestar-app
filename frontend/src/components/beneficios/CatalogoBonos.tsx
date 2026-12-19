@@ -41,7 +41,7 @@ interface SeccionMeta {
   bonoIds: string[];
 }
 
-// [ESTUDIANTE INFORMÁTICA] Apartados temáticos con portada visual para que el socio explore cada categoría.
+// Apartados temáticos con portada visual para que el socio explore cada categoría.
 const SECCIONES_BENEFICIOS: SeccionMeta[] = [
   {
     id: 'familia',
@@ -93,7 +93,7 @@ const SECCIONES_BENEFICIOS: SeccionMeta[] = [
   },
 ];
 
-// [ESTUDIANTE INFORMÁTICA] Asocia cada código de bono con su ícono vectorial.
+// Asocia cada código de bono con su ícono vectorial.
 function renderBonoIcon(id: string, className = 'w-5 h-5'): React.ReactNode {
   switch (id) {
     case 'vacaciones':
@@ -125,7 +125,7 @@ interface BonoVisualCardProps {
   onVerMas: (bono: BonoCatalogoItem, seccionTitulo: string) => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Tarjeta visual de beneficio con fotografía temática, texto humano y botón "Ver más".
+// Tarjeta visual de beneficio con fotografía temática, texto humano y botón "Ver más".
 const BonoVisualCard: React.FC<BonoVisualCardProps> = ({ bono, seccion, onVerMas }) => {
   const editorial = getBeneficioEditorial(bono.id);
 
@@ -191,7 +191,7 @@ const BonoVisualCard: React.FC<BonoVisualCardProps> = ({ bono, seccion, onVerMas
   );
 };
 
-// [ESTUDIANTE INFORMÁTICA] Catálogo interactivo: el usuario pincha una sección para ver sus beneficios y pulsa "Ver más" para abrir la ficha completa.
+// Catálogo interactivo: el usuario pincha una sección para ver sus beneficios y pulsa "Ver más" para abrir la ficha completa.
 export const CatalogoBonos: React.FC<CatalogoBonosProps> = ({
   catalogo,
   cumpleRequisito6Meses,

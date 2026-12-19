@@ -215,6 +215,8 @@ class FinanzasService:
     async def obtener_estado_financiero(
         cls, db: AsyncSession, anio_fiscal: Optional[int] = None
     ) -> Dict[str, Any]:
+        # Calcula el balance anual filtrando ingresos (UTM + cuotas 4% conciliadas) y egresos (reembolsos + bonos)
+        # estrictamente dentro del año calendario consultado para no arrastrar saldos de años previos.
         anio_actual = anio_fiscal or date.today().year
         inicio_anio = datetime(anio_actual, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
         fin_anio = datetime(anio_actual + 1, 1, 1, 0, 0, 0, tzinfo=timezone.utc)

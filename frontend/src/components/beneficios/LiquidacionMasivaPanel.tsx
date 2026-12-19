@@ -1,5 +1,7 @@
 'use client';
 
+// Flujo de liquidación masiva de bonos de calendario (Invierno y Navidad) con simulación y cheques.
+
 import React from 'react';
 import Link from 'next/link';
 import { NominaMasivaResumen, SimularNominaResponse } from '@/types';

@@ -1,3 +1,4 @@
+// Mantenedor del catálogo de beneficios sociales y sus porcentajes sobre sueldo Grado 15.
 import React, { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';

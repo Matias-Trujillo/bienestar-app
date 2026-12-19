@@ -17,8 +17,7 @@ interface Particle {
 }
 
 /**
- * [ESTUDIANTE INFORMÁTICA]
- * Red dinámica tipo constelación/plexus en movimiento continuo y fluido.
+ * * Red dinámica tipo constelación/plexus en movimiento continuo y fluido.
  * Puntos micro-estelares diminutos (0.8px a 1.4px) con enlaces vectoriales luminosos
  * que poseen un suave brillo celeste (glow) y respuesta táctil interactiva al cursor.
  */

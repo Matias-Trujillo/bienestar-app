@@ -20,7 +20,7 @@ interface HeaderProps {
 
 const ROLES_DIRECTIVA = ['presidente', 'secretario', 'tesorero', 'admin', 'auditor', 'superusuario'];
 
-// [ESTUDIANTE INFORMÁTICA] Obtiene las iniciales del socio o directivo para el avatar superior.
+// Obtiene las iniciales del socio o directivo para el avatar superior.
 function getInitials(name?: string): string {
   if (!name) return 'U';
   const parts = name.trim().split(/\s+/);
@@ -34,7 +34,7 @@ interface LogoutModalProps {
   onConfirm: () => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Modal moderno de cierre de sesión con esquinas suaves (rounded-2xl) y jerarquía visual clara.
+// Modal moderno de cierre de sesión con esquinas suaves (rounded-2xl) y jerarquía visual clara.
 const LogoutConfirmModal: React.FC<LogoutModalProps> = ({ user, onCancel, onConfirm }) =>
   createPortal(
     <div
@@ -110,7 +110,7 @@ interface ToastData {
   href: string;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Banner flotante Toast en la esquina superior derecha con botón de acción rápida y autocierre.
+// Banner flotante Toast en la esquina superior derecha con botón de acción rápida y autocierre.
 const NotificationToast: React.FC<{
   toast: ToastData | null;
   onClose: () => void;
@@ -179,7 +179,7 @@ interface NotificationsDropdownProps {
   onClose: () => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Menú flotante de notificaciones con control de silencio y ancho adaptativo para evitar overflow en smartphones.
+// Menú flotante de notificaciones con control de silencio y ancho adaptativo para evitar overflow en smartphones.
 const NotificationsDropdown: React.FC<NotificationsDropdownProps> = ({
   esDirectiva,
   esAdminOSuper,
@@ -310,7 +310,7 @@ const NotificationsDropdown: React.FC<NotificationsDropdownProps> = ({
   </div>
 );
 
-// [ESTUDIANTE INFORMÁTICA] Header institucional con pestaña de Doble Vista (Vista Admin <-> Vista Usuario), alerta animada en tiempo real y sonido Web Audio API.
+// Header institucional con pestaña de Doble Vista (Vista Admin <-> Vista Usuario), alerta animada en tiempo real y sonido Web Audio API.
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
   const { user, token, logout, viewMode, setViewMode, tieneDobleVista, isAdminView } = useAuth();
   const pathname = usePathname();

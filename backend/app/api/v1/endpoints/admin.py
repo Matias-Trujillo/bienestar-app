@@ -1,6 +1,6 @@
 """Controlador REST delgado para Administración, Auditoría Inmutable y Usuarios (SRP + DIP).
 
-[ESTUDIANTE INFORMÁTICA] Delega reglas de negocio en `AdminService`, esquemas en `schemas/admin.py`
+Delega reglas de negocio en `AdminService`, esquemas en `schemas/admin.py`
 e inyecta dependencias abstractas (`AuditLoggerProtocol`, `SmtpTransportProtocol`, `PasswordHasherProtocol`).
 """
 from typing import Any, Dict, List, Optional
@@ -64,6 +64,7 @@ def _get_dashboard_admin_service() -> DashboardAdminProtocol:
     return DashboardAdminService()
 
 
+# Retorna el conteo consolidado de pendientes de todos los módulos para el tablero directivo.
 @router.get(
     "/resumen-general",
     response_model=ResumenGeneralAdminOut,
@@ -86,6 +87,7 @@ async def get_admin_stats(
     return await service.obtener_estadisticas(db)
 
 
+# Consulta los registros inmutables de audit_logs con filtros opcionales por módulo o acción.
 @router.get("/audit-logs", response_model=List[AuditLogOut], summary="Listar bitácora de auditoría inmutable")
 async def get_audit_logs(
     modulo: Optional[str] = None,
@@ -97,6 +99,7 @@ async def get_audit_logs(
     return await service.listar_audit_logs(db, modulo=modulo, limit=limit)
 
 
+# Crea una cuenta nueva validando RUN chileno, correo único y rol asignado.
 @router.post("/usuarios", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED, summary="Crear nuevo usuario con rol específico")
 async def crear_usuario(
     body: CrearUsuarioIn,
@@ -107,6 +110,7 @@ async def crear_usuario(
     return await service.crear_usuario(db, body, current_user)
 
 
+# Actualiza rol, estado activo, meses de antigüedad, bloqueo o clave temporal de un usuario.
 @router.patch("/usuarios/{usuario_id}", response_model=Dict[str, Any], summary="Modificar rol, estado de socio o estado de contraseña de un usuario")
 async def editar_usuario(
     usuario_id: int,
@@ -147,6 +151,7 @@ async def actualizar_parametro(
     return await service.actualizar_parametro(db, body, current_user)
 
 
+# Guarda credenciales SMTP en base de datos, actualiza el transporte en memoria y despacha un correo de prueba.
 @router.post("/smtp-config", summary="Guardar configuración SMTP completa y enviar correo de prueba real")
 async def configurar_y_probar_smtp(
     body: SmtpConfigIn,

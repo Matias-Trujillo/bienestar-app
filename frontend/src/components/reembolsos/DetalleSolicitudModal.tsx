@@ -1,3 +1,4 @@
+// Modal de detalle de un reembolso médico con montos, fechas, pago registrado y colilla.
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Lock } from 'lucide-react';
@@ -16,7 +17,7 @@ interface DetalleSolicitudModalProps {
   onIniciarPagar?: (sol: SolicitudReembolso) => void;
 }
 
-// [ESTUDIANTE INFORMÁTICA] Sección de resumen financiero y datos del beneficiario dentro de la ficha de solicitud.
+// Sección de resumen financiero y datos del beneficiario dentro de la ficha de solicitud.
 const DetalleInfoGrid: React.FC<{ solicitud: SolicitudReembolso }> = ({ solicitud }) => {
   const prestacionLabel =
     solicitud.tipo_prestacion_label ||
@@ -78,7 +79,7 @@ const DetalleInfoGrid: React.FC<{ solicitud: SolicitudReembolso }> = ({ solicitu
   );
 };
 
-// [ESTUDIANTE INFORMÁTICA] Modal unificado de detalle de solicitud con visor de comprobante y acciones directivas de resolución.
+// Modal unificado de detalle de solicitud con visor de comprobante y acciones directivas de resolución.
 export const DetalleSolicitudModal: React.FC<DetalleSolicitudModalProps> = ({
   solicitud,
   onClose,
