@@ -94,3 +94,24 @@ async def test_correos_al_solicitar_carga_y_postular_resolver_beneficio(
     )
     assert revertido.estado == "APROBADO"
     assert revertido.numero_cheque is None
+
+
+@pytest.mark.asyncio
+async def test_postular_beneficio_sin_documento_requerido_bloquea_422(
+    db_session: AsyncSession, socio_habilitado: User
+) -> None:
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        await BeneficiosService.postular_beneficio(
+            db_session,
+            socio_habilitado,
+            PostulacionBeneficioCreate(
+                tipo_bono="nacimiento",
+                motivo="Postulación sin archivo adjunto",
+                documento_tipo="Certificado de Nacimiento",
+                documento_nombre="",
+            ),
+        )
+    assert exc.value.status_code == 422
+    assert "Documentación obligatoria" in str(exc.value.detail)

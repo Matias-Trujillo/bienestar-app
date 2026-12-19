@@ -436,6 +436,21 @@ class BeneficiosService:
         
         base_g15 = await cls.get_sueldo_base_grado_15(db)
         porcentaje = float(bono_def["porcentaje"])
+
+        # Validar documentación obligatoria cuando el beneficio exige respaldo
+        doc_req = (bono_def.get("documentacion_requerida") or "").strip()
+        doc_req_lower = doc_req.lower()
+        requiere_doc = bool(doc_req) and not any(
+            frase in doc_req_lower for frase in ("no requiere", "sin documento", "ninguno", "n/a")
+        )
+        if requiere_doc and not (payload.documento_nombre or "").strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"Documentación obligatoria faltante: debe adjuntar '{doc_req}' "
+                    f"para solicitar {bono_def['nombre']}."
+                ),
+            )
         
         # Si es escolaridad, validar edad y nombre de estudiante
         if payload.tipo_bono == "escolaridad":
@@ -466,8 +481,8 @@ class BeneficiosService:
             estado="PENDIENTE",
             motivo=payload.motivo,
             documento_tipo=payload.documento_tipo or bono_def["documentacion_requerida"],
-            documento_nombre=payload.documento_nombre or f"{payload.tipo_bono}_{socio_destino.rut}.pdf",
-            documento_url=payload.documento_url or f"/docs/postulaciones/{payload.tipo_bono}_{socio_destino.id}.pdf",
+            documento_nombre=(payload.documento_nombre or "").strip() or None,
+            documento_url=(payload.documento_url or "").strip() or None,
             decreto_numero=payload.decreto_numero,
             decreto_fecha=cls._parse_decreto_fecha(payload.decreto_fecha),
             dias_habiles_feriado=payload.dias_habiles_feriado,

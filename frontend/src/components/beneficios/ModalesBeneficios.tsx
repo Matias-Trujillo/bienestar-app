@@ -42,6 +42,8 @@ interface ModalesBeneficiosProps {
   setModalAsignacionDirecta: (open: boolean) => void;
   formAsigDirecta: FormAsignacionDirecta;
   setFormAsigDirecta: React.Dispatch<React.SetStateAction<FormAsignacionDirecta>>;
+  archivoAsignacionDirecta: File | null;
+  setArchivoAsignacionDirecta: (file: File | null) => void;
   onAsignacionDirectaSubmit: (e: React.FormEvent) => void;
 
   modalValidarSolicitud: SolicitudBeneficio | null;
@@ -79,6 +81,8 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
   setModalAsignacionDirecta,
   formAsigDirecta,
   setFormAsigDirecta,
+  archivoAsignacionDirecta,
+  setArchivoAsignacionDirecta,
   onAsignacionDirectaSubmit,
 
   modalValidarSolicitud,
@@ -279,6 +283,12 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                 ayuda="Adjunta tu certificado, decreto o respaldo en PDF, JPG, PNG o WebP (máx. 10 MB)"
               />
 
+              {!archivoPostulacion && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+                  Documentación obligatoria: debes adjuntar el archivo de respaldo para habilitar el envío de la solicitud.
+                </div>
+              )}
+
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
                 <button
                   type="button"
@@ -289,7 +299,8 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-5 py-2 font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition text-center"
+                  disabled={!archivoPostulacion}
+                  className="w-full sm:w-auto px-5 py-2 font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition text-center disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Enviar Postulación a Evaluación
                 </button>
@@ -398,6 +409,20 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                 </div>
               </div>
 
+              <DocumentoBeneficioUpload
+                titulo="Decreto Alcaldicio de Feriado Legal (Digitalizado)"
+                archivo={archivoAsignacionDirecta}
+                onChange={setArchivoAsignacionDirecta}
+                requerido
+                ayuda="Obligatorio: adjunta el Decreto Alcaldicio en PDF, JPG, PNG o WebP (máx. 10 MB)"
+              />
+
+              {!archivoAsignacionDirecta && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+                  Documentación obligatoria: adjunta el Decreto Alcaldicio para habilitar la asignación del bono.
+                </div>
+              )}
+
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
                 <button
                   type="button"
@@ -408,7 +433,8 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-5 py-2 font-bold text-white bg-teal-600 hover:bg-teal-700 rounded-xl shadow-sm transition text-center"
+                  disabled={!archivoAsignacionDirecta}
+                  className="w-full sm:w-auto px-5 py-2 font-bold text-white bg-teal-600 hover:bg-teal-700 rounded-xl shadow-sm transition text-center disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Asignar y Liquidar Bono
                 </button>
@@ -446,33 +472,30 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                   <button
                     type="button"
                     onClick={() => setFormValidacion({ ...formValidacion, accion: 'APROBAR' })}
-                    className={`py-2 text-xs font-bold rounded-xl border transition ${
-                      formValidacion.accion === 'APROBAR'
+                    className={`py-2 text-xs font-bold rounded-xl border transition ${formValidacion.accion === 'APROBAR'
                         ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     Aprobar
                   </button>
                   <button
                     type="button"
                     onClick={() => setFormValidacion({ ...formValidacion, accion: 'LIQUIDAR' })}
-                    className={`py-2 text-xs font-bold rounded-xl border transition ${
-                      formValidacion.accion === 'LIQUIDAR'
+                    className={`py-2 text-xs font-bold rounded-xl border transition ${formValidacion.accion === 'LIQUIDAR'
                         ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     Liquidar (Transferencia)
                   </button>
                   <button
                     type="button"
                     onClick={() => setFormValidacion({ ...formValidacion, accion: 'RECHAZAR' })}
-                    className={`py-2 text-xs font-bold rounded-xl border transition ${
-                      formValidacion.accion === 'RECHAZAR'
+                    className={`py-2 text-xs font-bold rounded-xl border transition ${formValidacion.accion === 'RECHAZAR'
                         ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     Rechazar
                   </button>

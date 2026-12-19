@@ -170,6 +170,7 @@ async def test_reembolso_y_beneficio_pueblan_revisado_por_id_y_bono_id(
             tipo_bono="nacimiento",
             motivo="Nacimiento hijo",
             documento_tipo="Certificado de Nacimiento",
+            documento_nombre="cert_nacimiento.pdf",
             decreto_fecha="2026-03-01",
         ),
     )
@@ -250,6 +251,7 @@ async def test_probidad_admin_no_puede_validar_ni_autoasignar_su_propio_benefici
             tipo_bono="vacaciones",
             motivo="Feriado legal anual como funcionario municipal",
             documento_tipo="Decreto Alcaldicio",
+            documento_nombre="decreto_vacaciones_888.pdf",
             decreto_numero="DEC-2026-888",
             decreto_fecha="2026-02-10",
             dias_habiles_feriado=15,
@@ -376,6 +378,7 @@ async def test_postular_bono_dinamico_bonos_catalogo_y_auditoria(
             tipo_bono="matrimonio_civil",
             motivo="Matrimonio civil celebrado en marzo 2026",
             documento_tipo="Certificado de Matrimonio",
+            documento_nombre="cert_matrimonio.pdf",
         ),
     )
     assert sol.bono_id == bono_nuevo.id

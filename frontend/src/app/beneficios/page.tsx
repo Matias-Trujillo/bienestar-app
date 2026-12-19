@@ -55,6 +55,7 @@ export default function BeneficiosPage() {
   // Modales
   const [modalPostularBono, setModalPostularBono] = useState<BonoCatalogoItem | null>(null);
   const [archivoPostulacion, setArchivoPostulacion] = useState<File | null>(null);
+  const [archivoAsignacionDirecta, setArchivoAsignacionDirecta] = useState<File | null>(null);
   const [modalAsignacionDirecta, setModalAsignacionDirecta] = useState<boolean>(false);
   const [modalConfigBaseG15, setModalConfigBaseG15] = useState<boolean>(false);
   const [modalValidarSolicitud, setModalValidarSolicitud] = useState<SolicitudBeneficio | null>(null);
@@ -253,17 +254,30 @@ export default function BeneficiosPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
 
+    if (!archivoAsignacionDirecta) {
+      setErrorMsg('Debe adjuntar el Decreto Alcaldicio de feriado legal digitalizado (PDF, JPG, PNG o WebP).');
+      return;
+    }
+
     try {
       const resp = await fetchFromApi<SolicitudBeneficio>('/beneficios/asignacion-directa-vacaciones', {
         method: 'POST',
         headers: authHeaders,
-        body: JSON.stringify(formAsigDirecta),
+        body: JSON.stringify({
+          ...formAsigDirecta,
+          documento_nombre: archivoAsignacionDirecta.name,
+        }),
       });
 
+      const fd = new FormData();
+      fd.append('archivo', archivoAsignacionDirecta);
+      await subirArchivoApi<SolicitudBeneficio>(`/beneficios/solicitudes/${resp.id}/documento`, fd);
+
       setSuccessMsg(
-        `¡Bono de Vacaciones asignado directamente a ${resp.socio_nombre}! Decreto N° ${resp.decreto_numero} (${resp.dias_habiles_feriado} días hábiles) - Monto: ${formatCurrency(resp.monto_calculado)}.`
+        `¡Bono de Vacaciones asignado directamente a ${resp.socio_nombre} con Decreto adjunto! Decreto N° ${resp.decreto_numero} (${resp.dias_habiles_feriado} días hábiles) - Monto: ${formatCurrency(resp.monto_calculado)}.`
       );
       setModalAsignacionDirecta(false);
+      setArchivoAsignacionDirecta(null);
       await cargarDatos();
 
       if (typeof window !== 'undefined') {
@@ -617,9 +631,14 @@ export default function BeneficiosPage() {
         onPostularSubmit={handlePostular}
 
         modalAsignacionDirecta={modalAsignacionDirecta}
-        setModalAsignacionDirecta={setModalAsignacionDirecta}
+        setModalAsignacionDirecta={(open) => {
+          setModalAsignacionDirecta(open);
+          if (!open) setArchivoAsignacionDirecta(null);
+        }}
         formAsigDirecta={formAsigDirecta}
         setFormAsigDirecta={setFormAsigDirecta}
+        archivoAsignacionDirecta={archivoAsignacionDirecta}
+        setArchivoAsignacionDirecta={setArchivoAsignacionDirecta}
         onAsignacionDirectaSubmit={handleAsignacionDirecta}
 
         modalValidarSolicitud={modalValidarSolicitud}
