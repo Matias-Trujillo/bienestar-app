@@ -41,6 +41,7 @@ async def test_correos_al_solicitar_carga_y_postular_resolver_beneficio(
             motivo="Nacimiento de hijo",
             documento_tipo="Certificado de Nacimiento",
             documento_nombre="cert_nacimiento.pdf",
+            rut_beneficiario="18.456.789-K",
         ),
     )
     folio_ben = f"BEN-{sol_ben.id:04d}"
@@ -115,3 +116,29 @@ async def test_postular_beneficio_sin_documento_requerido_bloquea_422(
         )
     assert exc.value.status_code == 422
     assert "Documentación obligatoria" in str(exc.value.detail)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tipo_bono",
+    ["escolaridad", "nacimiento", "fallecimiento_familiar", "fallecimiento_afiliado"],
+)
+async def test_postular_beneficios_con_rut_invalido_bloquea_422(
+    db_session: AsyncSession, socio_habilitado: User, tipo_bono: str
+) -> None:
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        await BeneficiosService.postular_beneficio(
+            db_session,
+            socio_habilitado,
+            PostulacionBeneficioCreate(
+                tipo_bono=tipo_bono,
+                motivo="Prueba RUN inválido",
+                documento_tipo="Certificado oficial",
+                documento_nombre="respaldo.pdf",
+                rut_beneficiario="12.345.678-9",  # Dígito verificador incorrecto (correcto es -5)
+            ),
+        )
+    assert exc.value.status_code == 422
+    assert "no es válido" in str(exc.value.detail)

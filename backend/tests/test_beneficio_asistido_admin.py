@@ -27,6 +27,7 @@ def _payload_beneficio_asistido(socio_id: int) -> PostulacionBeneficioCreate:
         documento_tipo="Certificado de alumno regular",
         documento_nombre="cert_alumno_regular.pdf",
         nombre_beneficiario="Hijo Estudiante",
+        rut_beneficiario="18.456.789-K",
         institucion_educacional="Liceo Víctor Jara",
         nivel_educacional="Media",
         edad_estudiante=15,

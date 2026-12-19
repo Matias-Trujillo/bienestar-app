@@ -14,7 +14,7 @@ import {
   ModalVisorDocData,
   SimularNominaItem,
 } from '@/types';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, formatRun, validateRunLive } from '@/lib/utils';
 import { API_BASE_URL } from '@/lib/api';
 import { DocumentoBeneficioUpload } from './DocumentoBeneficioUpload';
 import {
@@ -103,6 +103,19 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
   modalExportarTesoreria,
   setModalExportarTesoreria,
 }) => {
+  const bonosConRutBeneficiario = new Set([
+    'escolaridad',
+    'nacimiento',
+    'fallecimiento_familiar',
+    'fallecimiento_afiliado',
+  ]);
+  const requiereRutBeneficiario = Boolean(
+    modalPostularBono && bonosConRutBeneficiario.has(modalPostularBono.id)
+  );
+  const rutBeneficiarioCheck = validateRunLive(formPostulacion.rut_beneficiario || '');
+  const rutBeneficiarioInvalido =
+    requiereRutBeneficiario && !rutBeneficiarioCheck.isValid;
+
   return (
     <>
       {/* MODAL 1: POSTULAR A UN BONO (HU-05) */}
@@ -156,15 +169,31 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="font-semibold text-slate-700 block mb-1">RUN del Estudiante</label>
+                      <label className="font-semibold text-slate-700 block mb-1">RUN del Estudiante *</label>
                       <input
                         type="text"
                         required
-                        placeholder="Ej: 24.123.456-7"
+                        placeholder="Ej: 18.456.789-K"
                         value={formPostulacion.rut_beneficiario}
-                        onChange={(e) => setFormPostulacion({ ...formPostulacion, rut_beneficiario: e.target.value })}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        onChange={(e) =>
+                          setFormPostulacion({
+                            ...formPostulacion,
+                            rut_beneficiario: formatRun(e.target.value),
+                          })
+                        }
+                        className={`w-full px-3 py-2 border rounded-xl font-mono focus:ring-2 focus:outline-none ${
+                          formPostulacion.rut_beneficiario && !rutBeneficiarioCheck.isValid
+                            ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500'
+                            : formPostulacion.rut_beneficiario && rutBeneficiarioCheck.isValid
+                            ? 'border-emerald-400 bg-emerald-50/30 focus:ring-emerald-500'
+                            : 'border-slate-300 focus:ring-blue-500'
+                        }`}
                       />
+                      {formPostulacion.rut_beneficiario && !rutBeneficiarioCheck.isValid && (
+                        <span className="text-[11px] font-semibold text-rose-600 mt-1 block">
+                          {rutBeneficiarioCheck.error || 'RUN inválido (verifique dígito verificador).'}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -211,15 +240,31 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="font-semibold text-slate-700 block mb-1">RUN Registro Civil</label>
+                      <label className="font-semibold text-slate-700 block mb-1">RUN Registro Civil *</label>
                       <input
                         type="text"
                         required
-                        placeholder="Ej: 26.789.012-3"
+                        placeholder="Ej: 18.456.789-K"
                         value={formPostulacion.rut_beneficiario}
-                        onChange={(e) => setFormPostulacion({ ...formPostulacion, rut_beneficiario: e.target.value })}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        onChange={(e) =>
+                          setFormPostulacion({
+                            ...formPostulacion,
+                            rut_beneficiario: formatRun(e.target.value),
+                          })
+                        }
+                        className={`w-full px-3 py-2 border rounded-xl font-mono focus:ring-2 focus:outline-none ${
+                          formPostulacion.rut_beneficiario && !rutBeneficiarioCheck.isValid
+                            ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500'
+                            : formPostulacion.rut_beneficiario && rutBeneficiarioCheck.isValid
+                            ? 'border-emerald-400 bg-emerald-50/30 focus:ring-emerald-500'
+                            : 'border-slate-300 focus:ring-blue-500'
+                        }`}
                       />
+                      {formPostulacion.rut_beneficiario && !rutBeneficiarioCheck.isValid && (
+                        <span className="text-[11px] font-semibold text-rose-600 mt-1 block">
+                          {rutBeneficiarioCheck.error || 'RUN inválido (verifique dígito verificador).'}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -243,15 +288,31 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="font-semibold text-slate-700 block mb-1">RUN Familiar</label>
+                      <label className="font-semibold text-slate-700 block mb-1">RUN Familiar / Beneficiario *</label>
                       <input
                         type="text"
                         required
-                        placeholder="RUN con guion"
+                        placeholder="Ej: 18.456.789-K"
                         value={formPostulacion.rut_beneficiario}
-                        onChange={(e) => setFormPostulacion({ ...formPostulacion, rut_beneficiario: e.target.value })}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        onChange={(e) =>
+                          setFormPostulacion({
+                            ...formPostulacion,
+                            rut_beneficiario: formatRun(e.target.value),
+                          })
+                        }
+                        className={`w-full px-3 py-2 border rounded-xl font-mono focus:ring-2 focus:outline-none ${
+                          formPostulacion.rut_beneficiario && !rutBeneficiarioCheck.isValid
+                            ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500'
+                            : formPostulacion.rut_beneficiario && rutBeneficiarioCheck.isValid
+                            ? 'border-emerald-400 bg-emerald-50/30 focus:ring-emerald-500'
+                            : 'border-slate-300 focus:ring-blue-500'
+                        }`}
                       />
+                      {formPostulacion.rut_beneficiario && !rutBeneficiarioCheck.isValid && (
+                        <span className="text-[11px] font-semibold text-rose-600 mt-1 block">
+                          {rutBeneficiarioCheck.error || 'RUN inválido (verifique dígito verificador).'}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -299,7 +360,7 @@ export const ModalesBeneficios: React.FC<ModalesBeneficiosProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={!archivoPostulacion}
+                  disabled={!archivoPostulacion || rutBeneficiarioInvalido}
                   className="w-full sm:w-auto px-5 py-2 font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition text-center disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Enviar Postulación a Evaluación

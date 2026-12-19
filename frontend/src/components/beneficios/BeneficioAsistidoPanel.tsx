@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { fetchFromApi, subirArchivoApi } from '@/lib/api';
-import { formatCurrency, getErrorMessage } from '@/lib/utils';
+import { formatCurrency, formatRun, getErrorMessage, validateRunLive } from '@/lib/utils';
 import { BonoCatalogoItem, CatalogoBeneficios, SolicitudBeneficio } from '@/types';
 import { DocumentoBeneficioUpload } from './DocumentoBeneficioUpload';
 
@@ -146,6 +146,19 @@ export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
     if (bonoSeleccionado.id === 'escolaridad' && edadEstudiante > 24) {
       setErrorForm('El Bono de Escolaridad aplica para estudiantes de hasta 24 años de edad.');
       return;
+    }
+
+    const requiereRutBen = ['escolaridad', 'nacimiento', 'fallecimiento_familiar', 'fallecimiento_afiliado'].includes(
+      bonoSeleccionado.id
+    );
+    if (requiereRutBen || rutBeneficiario.trim()) {
+      const checkRut = validateRunLive(rutBeneficiario);
+      if (!checkRut.isValid) {
+        setErrorForm(
+          checkRut.error || 'El RUN del beneficiario ingresado no es válido (verifique dígito verificador).'
+        );
+        return;
+      }
     }
 
     if (!archivoAdjunto) {
@@ -574,14 +587,26 @@ export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
                           />
                         </div>
                         <div>
-                          <label className="block font-bold text-slate-700 mb-1">RUN Beneficiario / Carga</label>
+                          <label className="block font-bold text-slate-700 mb-1">RUN Beneficiario / Carga *</label>
                           <input
                             type="text"
+                            required
                             value={rutBeneficiario}
-                            onChange={(e) => setRutBeneficiario(e.target.value)}
-                            placeholder="XX.XXX.XXX-X"
-                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono"
+                            onChange={(e) => setRutBeneficiario(formatRun(e.target.value))}
+                            placeholder="Ej: 18.456.789-K"
+                            className={`w-full px-3 py-2 border rounded-xl font-mono focus:outline-none focus:ring-2 ${
+                              rutBeneficiario && !validateRunLive(rutBeneficiario).isValid
+                                ? 'bg-rose-50/40 border-rose-400 focus:ring-rose-500/30'
+                                : rutBeneficiario && validateRunLive(rutBeneficiario).isValid
+                                ? 'bg-emerald-50/30 border-emerald-400 focus:ring-emerald-500/30'
+                                : 'bg-slate-50 border-slate-200 focus:ring-[#006799]/25'
+                            }`}
                           />
+                          {rutBeneficiario && !validateRunLive(rutBeneficiario).isValid && (
+                            <span className="text-[11px] font-semibold text-rose-600 mt-1 block">
+                              RUN inválido (verifique dígito verificador).
+                            </span>
+                          )}
                         </div>
                       </div>
                     )}
@@ -638,7 +663,17 @@ export const BeneficioAsistidoPanel: React.FC<BeneficioAsistidoPanelProps> = ({
                       </button>
                       <button
                         type="submit"
-                        disabled={enviando || !archivoAdjunto}
+                        disabled={
+                          enviando ||
+                          !archivoAdjunto ||
+                          ([
+                            'escolaridad',
+                            'nacimiento',
+                            'fallecimiento_familiar',
+                            'fallecimiento_afiliado',
+                          ].includes(bonoSeleccionado.id) &&
+                            !validateRunLive(rutBeneficiario).isValid)
+                        }
                         className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#166534] to-[#558b2f] hover:opacity-95 shadow-sm transition-all cursor-pointer disabled:opacity-50"
                       >
                         <Gift className="w-3.5 h-3.5" />

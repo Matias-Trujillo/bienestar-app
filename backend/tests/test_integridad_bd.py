@@ -171,6 +171,7 @@ async def test_reembolso_y_beneficio_pueblan_revisado_por_id_y_bono_id(
             motivo="Nacimiento hijo",
             documento_tipo="Certificado de Nacimiento",
             documento_nombre="cert_nacimiento.pdf",
+            rut_beneficiario="18.456.789-K",
             decreto_fecha="2026-03-01",
         ),
     )

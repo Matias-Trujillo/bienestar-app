@@ -452,6 +452,30 @@ class BeneficiosService:
                 ),
             )
         
+        # Validar RUN chileno (Módulo 11) del beneficiario en Escolaridad, Nacimiento y Fallecimientos
+        bonos_con_rut = ("escolaridad", "nacimiento", "fallecimiento_familiar", "fallecimiento_afiliado")
+        rut_ben_raw = (payload.rut_beneficiario or "").strip()
+        rut_ben_formateado = None
+        if payload.tipo_bono in bonos_con_rut or rut_ben_raw:
+            from app.schemas.afiliacion import formatear_run, normalizar_run
+
+            if not rut_ben_raw:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Debe ingresar el RUN del beneficiario para solicitar {bono_def['nombre']}.",
+                )
+            try:
+                rut_norm = normalizar_run(rut_ben_raw)
+                rut_ben_formateado = formatear_run(rut_norm)
+            except ValueError:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        f"El RUN '{rut_ben_raw}' ingresado para el beneficiario no es válido "
+                        "(verifique el dígito verificador chileno Módulo 11)."
+                    ),
+                )
+
         # Si es escolaridad, validar edad y nombre de estudiante
         if payload.tipo_bono == "escolaridad":
             if payload.edad_estudiante and payload.edad_estudiante > 24:
@@ -487,7 +511,7 @@ class BeneficiosService:
             decreto_fecha=cls._parse_decreto_fecha(payload.decreto_fecha),
             dias_habiles_feriado=payload.dias_habiles_feriado,
             nombre_beneficiario=payload.nombre_beneficiario,
-            rut_beneficiario=payload.rut_beneficiario,
+            rut_beneficiario=rut_ben_formateado or payload.rut_beneficiario,
             institucion_educacional=payload.institucion_educacional,
             nivel_educacional=payload.nivel_educacional,
             edad_estudiante=payload.edad_estudiante,
