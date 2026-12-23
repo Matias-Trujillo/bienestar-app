@@ -6,6 +6,7 @@ import {
   CreditCard,
   Gift,
   HeartPulse,
+  Lock,
   Printer,
   RotateCcw,
   Search,
@@ -94,6 +95,8 @@ interface Props {
   token: string | null;
   userRol?: string;
   isSuperuser?: boolean;
+  currentUserId?: string | number;
+  currentUserRut?: string;
   categoriaActiva: FiltroCategoria;
   reembolsos: SolicitudReembolso[];
   afiliaciones: SolicitudAfiliacionItem[];
@@ -155,6 +158,8 @@ export function BandejaUnificadaAprobaciones({
   token,
   userRol,
   isSuperuser,
+  currentUserId,
+  currentUserRut,
   categoriaActiva,
   reembolsos,
   afiliaciones,
@@ -175,6 +180,27 @@ export function BandejaUnificadaAprobaciones({
     rolUpper === 'ADMIN' ||
     rolUpper === 'SUPERUSUARIO' ||
     rolUpper === 'PRESIDENTE';
+
+  // Principio de Probidad (Ley N° 19.754): identifica si una fila pertenece al usuario autenticado
+  // comparando tanto el ID de usuario como el RUN normalizado para bloquear cualquier auto-autorización.
+  const rutActualNorm = (currentUserRut || '').replace(/[^0-9kK]/g, '').toUpperCase();
+  const idActualNum =
+    currentUserId !== undefined && currentUserId !== null && String(currentUserId).trim() !== ''
+      ? Number(currentUserId)
+      : NaN;
+
+  const esSolicitudPropia = (fila: FilaUnificada): boolean => {
+    const rutFilaNorm = (fila.solicitanteRut || '').replace(/[^0-9kK]/g, '').toUpperCase();
+    if (rutActualNorm && rutFilaNorm && rutActualNorm === rutFilaNorm) {
+      return true;
+    }
+    if (!Number.isNaN(idActualNum)) {
+      if (fila.rawReembolso?.socio_id === idActualNum) return true;
+      if (fila.rawBeneficio?.socio_id === idActualNum) return true;
+      if (fila.rawCarga?.socioId === idActualNum) return true;
+    }
+    return false;
+  };
 
   const [filtroEstado, setFiltroEstado] = useState<'pendiente' | 'todos' | 'aprobada' | 'rechazada' | 'pagada'>('pendiente');
   const [busqueda, setBusqueda] = useState('');
@@ -315,6 +341,12 @@ export function BandejaUnificadaAprobaciones({
   }, [filasUnificadas, categoriaActiva, filtroEstado, busqueda]);
 
   const abrirResolucion = (fila: FilaUnificada, accion: 'aprobar' | 'rechazar') => {
+    if (esSolicitudPropia(fila)) {
+      onNotificarError(
+        'Por principio de probidad (Ley N° 19.754), no puedes aprobar ni rechazar tus propias solicitudes.'
+      );
+      return;
+    }
     if (fila.tipo === 'reembolso' && fila.rawReembolso) {
       if (accion === 'aprobar') onAprobarReembolso(fila.rawReembolso);
       else onRechazarReembolso(fila.rawReembolso);
@@ -648,6 +680,7 @@ export function BandejaUnificadaAprobaciones({
             <tbody className="divide-y divide-slate-100">
               {filasFiltradas.map((f) => {
                 const badge = BADGE_TIPO[f.tipo];
+                const esPropia = esSolicitudPropia(f);
                 return (
                   <tr key={f.uid} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3 px-4 align-middle whitespace-nowrap">
@@ -711,7 +744,18 @@ export function BandejaUnificadaAprobaciones({
                             Ver
                           </button>
                         )}
-                        {f.estadoNormalizado === 'pendiente' && (
+                          { esPropia &&
+                          (f.estadoNormalizado === 'pendiente' ||
+                            f.estadoNormalizado === 'aprobada') && (
+                            <span
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 font-semibold inline-flex items-center gap-1.5 cursor-not-allowed select-none"
+                              title="Principio de Probidad (Ley N° 19.754): No puedes aprobar, rechazar ni autorizar pagos de tus propias solicitudes. Debe resolverla otro integrante habilitado."
+                            >
+                              <Lock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                              <span>Solicitud propia</span>
+                            </span>
+                          )}
+                        {!esPropia && f.estadoNormalizado === 'pendiente' && (
                           <>
                             <button
                               type="button"
@@ -731,36 +775,38 @@ export function BandejaUnificadaAprobaciones({
                             </button>
                           </>
                         )}
-                        {f.tipo === 'reembolso' &&
-                          f.estadoNormalizado === 'aprobada' &&
-                          f.rawReembolso && (
-                            <button
-                              type="button"
-                              onClick={() => onPagarReembolso(f.rawReembolso!)}
-                              className="px-2.5 py-1 rounded-lg bg-[#006799] hover:bg-[#0c2b45] text-white font-semibold cursor-pointer inline-flex items-center gap-1"
-                            >
-                              <CreditCard className="h-3.5 w-3.5" />
-                              <span>Registrar Pago</span>
-                            </button>
+                          {!esPropia &&
+                        f.tipo === 'reembolso' &&
+                        f.estadoNormalizado === 'aprobada' &&
+                        f.rawReembolso && (
+                        <button
+                          type="button"
+                          onClick={() => onPagarReembolso(f.rawReembolso!)}
+                          className="px-2.5 py-1 rounded-lg bg-[#006799] hover:bg-[#0c2b45] text-white font-semibold cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <CreditCard className="h-3.5 w-3.5" />
+                          <span>Registrar Pago</span>
+                        </button>
                           )}
-                        {f.tipo === 'beneficio' &&
-                          f.estadoNormalizado === 'aprobada' &&
-                          f.rawBeneficio && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBeneficioAPagar(f.rawBeneficio!);
-                                setMetodoPagoBen('Transferencia');
-                                setNumeroDocBen('');
-                                setBancoBen('Banco');
-                                setFechaPagoBen(new Date().toISOString().slice(0, 10));
-                                setHoraPagoBen(new Date().toTimeString().slice(0, 5));
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-[#006799] hover:bg-[#0c2b45] text-white font-semibold cursor-pointer inline-flex items-center gap-1"
-                            >
-                              <CreditCard className="h-3.5 w-3.5" />
-                              <span>Registrar Pago</span>
-                            </button>
+                          {!esPropia &&
+                        f.tipo === 'beneficio' &&
+                        f.estadoNormalizado === 'aprobada' &&
+                        f.rawBeneficio && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBeneficioAPagar(f.rawBeneficio!);
+                            setMetodoPagoBen('Transferencia');
+                            setNumeroDocBen('');
+                            setBancoBen('Banco');
+                            setFechaPagoBen(new Date().toISOString().slice(0, 10));
+                            setHoraPagoBen(new Date().toTimeString().slice(0, 5));
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[#006799] hover:bg-[#0c2b45] text-white font-semibold cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <CreditCard className="h-3.5 w-3.5" />
+                          <span>Registrar Pago</span>
+                        </button>
                           )}
                         {f.tipo === 'beneficio' &&
                           f.estadoNormalizado === 'pagada' &&
@@ -822,21 +868,34 @@ export function BandejaUnificadaAprobaciones({
                               <span>Colilla</span>
                             </button>
                           )}
-                        {puedeRevertirPago &&
+                          {!esPropia &&
+                        puedeRevertirPago &&
+                        f.estadoNormalizado === 'pagada' &&
+                        (f.tipo === 'reembolso' || f.tipo === 'beneficio') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilaARevertir(f);
+                            setMotivoReversion('');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer inline-flex items-center gap-1"
+                          title="Solo Admin/Presidente: devolver a Listo para Pagar (ej. rebote o corrección)"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>Revertir Pago</span>
+                        </button>
+                          )}
+                        {esPropia &&
+                          puedeRevertirPago &&
                           f.estadoNormalizado === 'pagada' &&
                           (f.tipo === 'reembolso' || f.tipo === 'beneficio') && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setFilaARevertir(f);
-                                setMotivoReversion('');
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer inline-flex items-center gap-1"
-                              title="Solo Admin/Presidente: devolver a Listo para Pagar (ej. rebote o corrección)"
+                            <span
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 font-semibold inline-flex items-center gap-1.5 cursor-not-allowed select-none"
+                              title="Principio de Probidad (Ley N° 19.754): No puedes revertir el pago de una solicitud propia."
                             >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              <span>Revertir Pago</span>
-                            </button>
+                              <Lock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                              <span>Solicitud propia</span>
+                            </span>
                           )}
                       </div>
                     </td>

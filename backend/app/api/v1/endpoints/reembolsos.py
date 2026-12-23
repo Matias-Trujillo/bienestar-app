@@ -596,6 +596,8 @@ async def patch_revertir_pago_solicitud(
             db=db,
         )
         return solicitud_to_out(solicitud)
+    except PermissionError as pe:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(pe))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 

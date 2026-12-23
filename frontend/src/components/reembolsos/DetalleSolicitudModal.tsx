@@ -181,10 +181,10 @@ export const DetalleSolicitudModal: React.FC<DetalleSolicitudModalProps> = ({
                   <div
                     key={et.n}
                     className={`py-1.5 px-1 rounded-lg border ${pasoActual > et.n
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : pasoActual === et.n
-                          ? 'bg-[#006799] text-white border-[#006799]'
-                          : 'bg-white text-slate-400 border-slate-200'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : pasoActual === et.n
+                        ? 'bg-[#006799] text-white border-[#006799]'
+                        : 'bg-white text-slate-400 border-slate-200'
                       }`}
                   >
                     {pasoActual > et.n ? '✓ ' : ''}
@@ -317,18 +317,27 @@ export const DetalleSolicitudModal: React.FC<DetalleSolicitudModalProps> = ({
               Cerrar
             </button>
 
-            {solicitud.estado === 'aprobado' && onIniciarPagar && (
-              <button
-                type="button"
-                onClick={() => {
-                  const target = solicitud;
-                  onClose();
-                  onIniciarPagar(target);
-                }}
-                className="w-full sm:w-auto px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-[#0c2b45] to-[#006799] hover:opacity-95 rounded-xl shadow-xs transition cursor-pointer text-center"
-              >
-                💳 Registrar Pago / Liquidar
-              </button>
+              {
+                solicitud.estado === 'aprobado' && onIniciarPagar && !esSolicitudPropia && !esAuditor && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = solicitud;
+                      onClose();
+                      onIniciarPagar(target);
+                    }}
+                    className="w-full sm:w-auto px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-[#0c2b45] to-[#006799] hover:opacity-95 rounded-xl shadow-xs transition cursor-pointer text-center"
+                  >
+                    💳 Registrar Pago / Liquidar
+                  </button>
+                )
+              }
+
+            {solicitud.estado === 'aprobado' && esSolicitudPropia && Boolean(onIniciarPagar) && (
+              <span className="w-full sm:w-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold text-center">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>Solicitud Propia: Inhabilitado para registrar pago (Principio de Probidad)</span>
+              </span>
             )}
 
             {solicitud.estado === 'en_revision' && esSolicitudPropia && Boolean(onIniciarAprobar) && (

@@ -1088,6 +1088,10 @@ async def revertir_pago_reembolso(
     )
     if not solicitud:
         raise ValueError("Solicitud de reembolso no encontrada.")
+    if solicitud.socio_id == admin_user.id:
+        raise PermissionError(
+            "Por principio de probidad administrativa (Ley N° 19.754), usted no puede revertir el pago de su propia solicitud."
+        )
     if solicitud.estado != EstadoReembolso.PAGADO:
         raise ValueError("Solo se puede revertir el pago de solicitudes en estado Pagado.")
 

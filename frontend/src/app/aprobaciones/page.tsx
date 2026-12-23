@@ -373,6 +373,8 @@ export default function AprobacionesPage() {
               token={token}
               userRol={user?.rol}
               isSuperuser={user?.isSuperuser}
+              currentUserId={user?.id}
+              currentUserRut={user?.rut}
               categoriaActiva={categoriaActiva}
               reembolsos={solicitudes}
               afiliaciones={afiliaciones}
