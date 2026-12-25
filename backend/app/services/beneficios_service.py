@@ -1201,12 +1201,11 @@ class BeneficiosService:
         contenido = ("\ufeff" + buf.getvalue()).encode("utf-8")
         return f"Plantilla_Cartola_Bancos_{codigo}.csv", contenido
 
-    # [TEMPORAL_PRUEBAS] Quitar antes de la entrega final del proyecto
     @classmethod
     async def anular_nomina_masiva_pruebas(
         cls, db: AsyncSession, admin_user: User, nomina_id: int
     ) -> Dict[str, Any]:
-        """Elimina una nómina masiva de pruebas junto a sus detalles y abonos generados."""
+        """Anula una nómina masiva junto a sus detalles y abonos generados."""
         nomina = await db.scalar(select(NominaMasiva).where(NominaMasiva.id == nomina_id))
         if not nomina:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nómina masiva no encontrada.")
@@ -1226,7 +1225,7 @@ class BeneficiosService:
             accion="ANULAR_NOMINA_MASIVA_PRUEBAS",
             recurso_tipo="NominaMasiva",
             recurso_id=codigo,
-            detalles=f"[TEMPORAL_PRUEBAS] Nómina masiva {codigo} ('{titulo}', ${monto:,.0f}) revertida para pruebas.",
+            detalles=f"Nómina masiva {codigo} ('{titulo}', ${monto:,.0f}) anulada por {admin_user.nombre_completo}.",
         )
         await db.commit()
         return {"ok": True, "codigo": codigo, "titulo": titulo}

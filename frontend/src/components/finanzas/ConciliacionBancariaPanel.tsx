@@ -863,7 +863,6 @@ export default function ConciliacionBancariaPanel({
     }
   };
 
-  // [TEMPORAL_PRUEBAS] Quitar función antes de la entrega final del proyecto
   const handleRevertirPlanillaPruebas = async () => {
     if (!token || !planillaARevertir) return;
     setRevirtiendoPlanilla(true);
@@ -887,7 +886,7 @@ export default function ConciliacionBancariaPanel({
       }
       setPlanillaARevertir(null);
       setMensajeOk(
-        `[Modo Pruebas] Planilla ${res.codigo} (${res.periodo}) revertida: ` +
+        `Planilla ${res.codigo} (${res.periodo}) revertida correctamente: ` +
           `${formatClp(res.monto_revertido_clp)} descontados de caja, ` +
           `${res.meses_antiguedad_revertidos} mes(es) de antigüedad restaurado(s) y ` +
           `${res.sueldos_base_restaurados} sueldo(s) base restaurado(s).`
@@ -1251,16 +1250,15 @@ export default function ConciliacionBancariaPanel({
                             >
                               Ver Socios
                             </button>
-                            {/* [TEMPORAL_PRUEBAS] Quitar antes de la entrega final */}
                             {puedeRevertirPruebas && (
                               <button
                                 type="button"
                                 onClick={() => setPlanillaARevertir(c)}
-                                title="Modo Pruebas: Deshacer esta planilla restaurando caja, meses y sueldos"
+                                title="Deshacer esta planilla restaurando caja, meses y sueldos"
                                 className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <RotateCcw className="h-3 w-3" />
-                                <span>Deshacer</span>
+                                <span>Deshacer Planilla</span>
                               </button>
                             )}
                           </div>
@@ -1296,7 +1294,6 @@ export default function ConciliacionBancariaPanel({
                       <span>Descargar Excel/CSV</span>
                     </button>
                   )}
-                  {/* [TEMPORAL_PRUEBAS] Quitar antes de la entrega final */}
                   {puedeRevertirPruebas && (
                     <button
                       type="button"
@@ -1304,7 +1301,7 @@ export default function ConciliacionBancariaPanel({
                       className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-xs font-bold text-amber-800 border border-amber-200 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
-                      <span>Deshacer (Pruebas)</span>
+                      <span>Deshacer Planilla</span>
                     </button>
                   )}
                   <button
@@ -2368,7 +2365,7 @@ export default function ConciliacionBancariaPanel({
         </div>
       )}
 
-      {/* [TEMPORAL_PRUEBAS] Modal de confirmación para revertir planilla 4% (quitar antes de entrega final) */}
+      {/* Modal de confirmación para deshacer planilla 4% */}
       {planillaARevertir && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-amber-200 w-full max-w-md overflow-hidden">
@@ -2376,7 +2373,7 @@ export default function ConciliacionBancariaPanel({
               <div className="flex items-center gap-2">
                 <RotateCcw className="h-4 w-4" />
                 <div>
-                  <h3 className="text-sm font-bold">Deshacer Planilla 4% (Modo Pruebas)</h3>
+                  <h3 className="text-sm font-bold">Deshacer Planilla 4%</h3>
                   <p className="text-[11px] text-amber-100 mt-0.5">
                     {planillaARevertir.codigo} • Período {planillaARevertir.periodo}
                   </p>
@@ -2392,7 +2389,7 @@ export default function ConciliacionBancariaPanel({
             </div>
             <div className="p-6 space-y-4 text-xs text-slate-700">
               <p className="leading-relaxed">
-                Esta acción temporal de pruebas revertirá completamente la planilla{' '}
+                Esta acción revertirá completamente la planilla{' '}
                 <strong>{planillaARevertir.codigo}</strong>:
               </p>
               <ul className="list-disc pl-5 space-y-1 text-slate-600">
@@ -2405,7 +2402,7 @@ export default function ConciliacionBancariaPanel({
                 </li>
                 <li>
                   Restaurará el sueldo base anterior si aplicaste un aumento salarial desde esta planilla y
-                  dejará libre el período <strong>{planillaARevertir.periodo}</strong> para volver a probarlo.
+                  dejará libre el período <strong>{planillaARevertir.periodo}</strong> para volver a cargarlo.
                 </li>
               </ul>
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">

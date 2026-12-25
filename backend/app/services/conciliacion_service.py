@@ -1231,7 +1231,6 @@ class ConciliacionService:
             sin_coincidencia=sin_coincidencia,
         )
 
-    # [TEMPORAL_PRUEBAS] Quitar método antes de la entrega final del proyecto
     @classmethod
     async def revertir_planilla_pruebas(
         cls,
@@ -1321,7 +1320,7 @@ class ConciliacionService:
                 recurso_tipo="ConciliacionPlanilla",
                 recurso_id=codigo,
                 detalles=(
-                    f"[TEMPORAL_PRUEBAS] Planilla {codigo} (Período {periodo}, estado {estado_previo}) revertida "
+                    f"Planilla {codigo} (Período {periodo}, estado {estado_previo}) revertida "
                     f"por {usuario.nombre_completo}: depósito descontado ${monto_banco_revertido:,.0f} CLP, "
                     f"{meses_revertidos} mes(es) de antigüedad restaurado(s), "
                     f"{sueldos_restaurados} sueldo(s) base restaurado(s)."

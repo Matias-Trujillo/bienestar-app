@@ -1,4 +1,4 @@
-name: CI/CD Pipeline — Bienestar App
+name: CI Pipeline - Bienestar App
 
 on:
   push:
@@ -47,7 +47,7 @@ jobs:
       - name: Configurar Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
@@ -58,21 +58,3 @@ jobs:
       - name: Validar tipos de TypeScript (0 errores)
         working-directory: ./frontend
         run: npx tsc --noEmit
-
-  # -------------------------------------------------------------
-  # Job 3: Despliegue Continuo en Servidor Secundario (Self-Hosted)
-  # -------------------------------------------------------------
-  deploy:
-    name: Despliegue en Servidor Linux
-    needs: [test-backend, test-frontend]
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
-    runs-on: self-hosted
-    steps:
-      - name: Actualizar repositorio y desplegar contenedores
-        run: |
-          cd /home/servidor/bienestar-app
-          git pull origin ${{ github.ref_name }}
-          docker rm -f bienestar_pgadmin_prod || true
-          docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
-          docker image prune -f
-

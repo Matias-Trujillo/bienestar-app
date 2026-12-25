@@ -429,7 +429,6 @@ export default function BeneficiosPage() {
     }
   };
 
-  // [TEMPORAL_PRUEBAS] Quitar antes de la entrega final del proyecto
   const handleAnularNominaPruebas = async (nominaId: number) => {
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -438,10 +437,10 @@ export default function BeneficiosPage() {
         method: 'DELETE',
         headers: authHeaders,
       });
-      setSuccessMsg(`[Modo Pruebas] Nómina masiva ${res.codigo} (${res.titulo}) revertida correctamente.`);
+      setSuccessMsg(`Nómina masiva ${res.codigo} (${res.titulo}) anulada correctamente.`);
       await cargarDatos();
     } catch (err: unknown) {
-      setErrorMsg(getErrorMessage(err) || 'No fue posible revertir la nómina de pruebas.');
+      setErrorMsg(getErrorMessage(err) || 'No fue posible anular la nómina masiva.');
     }
   };
 

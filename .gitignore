@@ -21,6 +21,8 @@ yarn-error.log*
 *$py.class
 .pytest_cache/
 **/.pytest_cache/
+.coverage
+**/.coverage
 .venv/
 **/venv/
 **/env/
