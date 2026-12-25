@@ -59,7 +59,7 @@ flowchart LR
 
 ## Modelo de datos
 
-La persistencia está diseñada en **PostgreSQL 15** siguiendo Tercera Forma Normal (3FN), con 24 tablas distribuidas en los dominios del sistema. Los diagramas editables completos se encuentran en [docs/bienestar_mer_oficial.drawio](docs/bienestar_mer_oficial.drawio) y [docs/bienestar_diccionario_datos.drawio](docs/bienestar_diccionario_datos.drawio).
+La persistencia está diseñada en **PostgreSQL 15** siguiendo Tercera Forma Normal (3FN), con 24 tablas distribuidas en los dominios del sistema.
 
 ```mermaid
 erDiagram
@@ -299,8 +299,6 @@ Adicionalmente, el repositorio incluye un pipeline de Integración Continua en `
 
 - [Manual de usuario.pdf](Manual%20de%20usuario.pdf): guía paso a paso ilustrada para socios, Directiva, Tesorería y Administración.
 - [Informe ejecutivo.pdf](Informe%20ejecutivo.pdf): resumen ejecutivo del proyecto y la solución implementada.
-- [docs/bienestar_mer_oficial.drawio](docs/bienestar_mer_oficial.drawio): diagrama Entidad-Relación oficial.
-- [docs/bienestar_diccionario_datos.drawio](docs/bienestar_diccionario_datos.drawio): diccionario de datos del sistema.
 
 ---
 
@@ -336,7 +334,7 @@ bienestar-app/
 │   ├── Dockerfile.prod
 │   └── package.json
 ├── deploy/                       # Configuración de servidores pgAdmin y despliegue
-├── docs/                         # Diagramas MER, diccionario de datos y soporte
+├── docs/                         # Documentación de apoyo del proyecto
 ├── scripts/                      # Scripts auxiliares
 ├── .env.production.example       # Plantilla de variables para producción
 ├── docker-compose.yml            # Entorno local/desarrollo con Docker
